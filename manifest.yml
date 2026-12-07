@@ -14,6 +14,7 @@ modules:
       actions:
         - ping
         - sql-check
+        - confluence-check
 
   rovo:mcp:
     - key: agentgate-mcp
@@ -47,6 +48,19 @@ modules:
           required: false
           description: Optional text to store in the test row
 
+    - key: confluence-check
+      name: Confluence check
+      function: confluence-check-fn
+      actionVerb: GET
+      description: |
+        Lists up to 3 Confluence spaces to test Confluence API access.
+      inputs:
+        note:
+          title: Note
+          type: string
+          required: false
+          description: Optional, ignored
+
   trigger:
     - key: issue-updated
       function: issue-updated-fn
@@ -54,6 +68,10 @@ modules:
         - avi:jira:updated:issue
       filter:
         ignoreSelf: true
+
+  webtrigger:
+    - key: db-probe
+      function: db-probe-fn
 
   sql:
     - key: main
@@ -66,11 +84,21 @@ modules:
       handler: index.sqlCheck
     - key: issue-updated-fn
       handler: index.onIssueUpdated
+    - key: confluence-check-fn
+      handler: index.confluenceCheck
+    - key: db-probe-fn
+      handler: index.dbProbe
 
 app:
   id: ari:cloud:ecosystem::app/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6
   runtime:
     name: nodejs24.x
+  # One installation shared by Jira (home: database, triggers) and Confluence (policy page, vendor pages).
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   rovo:
     tag: agentgt
     description: Governs AI agent actions with policy, Jira approvals and an audit trail
@@ -82,3 +110,4 @@ app:
 permissions:
   scopes:
     - read:jira-work
+    - read:space:confluence

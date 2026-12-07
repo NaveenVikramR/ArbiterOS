@@ -51,3 +51,28 @@ Decisions for `governedExecute`:
 
 Can a Jira-only install still create Confluence pages (for `publish_vendor_page`) and read the policy page?
 If yes, install in Jira only: one agent in Rovo, one MCP switch, simpler judge setup.
+
+## Architecture decision: one installation via `app.compatibility` (tested live)
+
+Without it, installing in Jira and Confluence creates **two separate installations**, and we measured:
+- each has its **own Forge SQL database** (row counts diverged: Jira 2 -> 3, Confluence 1);
+- a Jira-only install gets `403 "The app is not installed on this instance"` from the Confluence API;
+- external MCP calls were routed to the **Confluence** installation, so with tools enabled only on Jira, Claude saw no tools.
+
+Fix: declare multiple-app compatibility in `manifest.yml` (Preview feature):
+
+```yaml
+app:
+  compatibility:
+    jira:
+      required: true      # home: database, Jira triggers, approvals
+    confluence:
+      required: false     # policy page, vendor pages
+```
+
+After reinstalling (Jira first, then Confluence), `forge install list` shows **one installation ID** connected to both.
+Measured: the same web trigger URL for both products, one shared database (rows 1 -> 2 across products),
+Confluence API returns 200, and admin shows a **single** "Expose tools to MCP-compatible apps" switch.
+
+Judge setup consequence: install into Jira first (`forge install -p Jira`), then Confluence.
+Marketplace note from the docs: multi-app apps can only be listed as paid apps. Not relevant (no Marketplace listing planned).
