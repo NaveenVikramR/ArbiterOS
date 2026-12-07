@@ -1,0 +1,84 @@
+# Day-1 hello world. Purpose: prove each platform piece works before building features.
+# "AgentGate" is a placeholder name; final name TBD.
+modules:
+  rovo:agent:
+    - key: agentgate-agent
+      name: AgentGate
+      description: Day-1 check agent for AgentGate
+      prompt: |
+        You are a test agent. When the user asks you to ping, call the ping action
+        and report the exact hash it returns. When asked to check the database,
+        call the sql-check action and report the row count.
+      conversationStarters:
+        - Ping AgentGate with the message hello
+      actions:
+        - ping
+        - sql-check
+
+  rovo:mcp:
+    - key: agentgate-mcp
+      name: AgentGate MCP
+      tools:
+        - ping
+
+  action:
+    - key: ping
+      name: Ping
+      function: ping-fn
+      actionVerb: GET
+      description: |
+        Returns a SHA-256 hash of the given message. Used to test that actions work.
+      inputs:
+        message:
+          title: Message
+          type: string
+          required: true
+          description: Any text to hash
+    - key: sql-check
+      name: SQL check
+      function: sql-check-fn
+      actionVerb: GET
+      description: |
+        Writes one test row to Forge SQL and returns the total row count.
+      inputs:
+        note:
+          title: Note
+          type: string
+          required: false
+          description: Optional text to store in the test row
+
+  trigger:
+    - key: issue-updated
+      function: issue-updated-fn
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+
+  sql:
+    - key: main
+      engine: mysql
+
+  function:
+    - key: ping-fn
+      handler: index.ping
+    - key: sql-check-fn
+      handler: index.sqlCheck
+    - key: issue-updated-fn
+      handler: index.onIssueUpdated
+
+app:
+  id: ari:cloud:ecosystem::app/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6
+  runtime:
+    name: nodejs24.x
+  rovo:
+    tag: agentgt
+    description: Governs AI agent actions with policy, Jira approvals and an audit trail
+    keywords:
+      - governance
+      - approvals
+      - audit
+
+permissions:
+  scopes:
+    - read:jira-work

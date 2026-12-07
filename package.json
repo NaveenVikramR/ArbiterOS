@@ -1,0 +1,17 @@
+{
+  "name": "agentgate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Placeholder name. Forge app that governs AI agent actions.",
+  "scripts": {
+    "lint": "forge lint",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@forge/sql": "latest"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0"
+  }
+}
