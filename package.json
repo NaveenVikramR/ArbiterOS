@@ -5,13 +5,16 @@
   "description": "Placeholder name. Forge app that governs AI agent actions.",
   "scripts": {
     "lint": "forge lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@forge/api": "^8.6.0",
     "@forge/sql": "latest"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "typescript": "^5.6.0"
+    "typescript": "^5.6.0",
+    "vitest": "^5.1.2"
   }
 }
