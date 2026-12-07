@@ -3,6 +3,10 @@
     "forge": {
       "type": "http",
       "url": "https://mcp.atlassian.com/v1/forge/mcp"
+    },
+    "agentgate": {
+      "type": "http",
+      "url": "https://mcp.atlassian.com/forge/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6"
     }
   }
 }
