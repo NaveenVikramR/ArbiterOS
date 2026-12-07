@@ -47,10 +47,10 @@ Decisions for `governedExecute`:
 - Over MCP the tool is named `ping_development` (environment suffix) for a dev install.
 - The `avi:jira:updated:issue` trigger fires on every field change; code must check the changelog for `field === 'status'`.
 
-## Open question for the build
+## Open question for the build (answered below)
 
 Can a Jira-only install still create Confluence pages (for `publish_vendor_page`) and read the policy page?
-If yes, install in Jira only: one agent in Rovo, one MCP switch, simpler judge setup.
+No (403). The answer is one shared installation, see the next section.
 
 ## Architecture decision: one installation via `app.compatibility` (tested live)
 

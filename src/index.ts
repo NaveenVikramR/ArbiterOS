@@ -31,7 +31,7 @@ export async function sqlCheck(payload: { note?: string }) {
 }
 
 // Check 4: Jira trigger fires on update; log any status change from the changelog.
-export async function onIssueUpdated(event: any) {
+export async function onIssueUpdated(event: any, context: any) {
   const items: any[] = event?.changelog?.items ?? [];
   const statusChange = items.find((item) => item.field === 'status');
   console.log(
@@ -39,4 +39,24 @@ export async function onIssueUpdated(event: any) {
     event?.issue?.key,
     statusChange ? `status: ${statusChange.fromString} -> ${statusChange.toString}` : 'no status change'
   );
+}
+
+// Temporary: can this install call the Confluence API?
+import api, { route } from '@forge/api';
+export async function confluenceCheck(_payload: unknown, context: any) {
+  const res = await api.asApp().requestConfluence(route`/wiki/api/v2/spaces?limit=3`);
+  const body = await res.text();
+  console.log('confluence check', context?.installContext, res.status, body.slice(0, 300));
+  return { status: res.status, installContext: context?.installContext, body: body.slice(0, 500) };
+}
+
+// Temporary: which database does each installation see?
+export async function dbProbe(_request: unknown, context: any) {
+  const result = await sqlCheck({ note: 'probe ' + context?.installContext });
+  const confluence = await confluenceCheck({}, context);
+  return {
+    statusCode: 200,
+    headers: { 'Content-Type': ['application/json'] },
+    body: JSON.stringify({ installContext: context?.installContext, rows: result.rows, confluenceStatus: confluence.status, confluenceBody: confluence.body.slice(0, 150) }),
+  };
 }
