@@ -1,93 +1,193 @@
-# Day-1 hello world. Purpose: prove each platform piece works before building features.
 # "AgentGate" is a placeholder name; final name TBD.
+# Every action below is defined ONCE and used by both the Rovo agent and the MCP server,
+# so Rovo and outside agents (Claude, Cursor, ...) go through the same policy gate.
 modules:
   rovo:agent:
     - key: agentgate-agent
       name: AgentGate
-      description: Day-1 check agent for AgentGate
+      description: Onboards vendors safely. Every action is checked against the company policy page.
       prompt: |
-        You are a test agent. When the user asks you to ping, call the ping action
-        and report the exact hash it returns. When asked to check the database,
-        call the sql-check action and report the row count.
+        You help the user onboard vendors: create vendors, approve spend, grant system access
+        and publish a vendor summary page. You can only act through your actions.
+
+        Every action is checked against the company policy before anything happens. Each action
+        returns a "status" and a "message". Report them truthfully:
+        - status "done": tell the user what was done, using the message.
+        - status "pending_approval": say clearly it has NOT happened yet, who must approve it,
+          and give the Jira key. It will run automatically once approved.
+        - status "denied": say the policy blocked it and nothing was done.
+        - status "failed": say it failed, nothing was done, and give the reason.
+        Never say an action ran unless its status is "done". Quote the policy rule when asked why.
+
+        Always fill in "reason" with one short sentence on why the user wants this.
+        If a vendor does not exist yet, create it before spend, access or publishing.
+        Amounts are in Indian rupees (amount_inr), as a plain number such as 240000.
       conversationStarters:
-        - Ping AgentGate with the message hello
+        - Onboard Nimbus Analytics as a new analytics vendor in India
+        - Approve a ₹50,000 spend for Acme Cloud
+        - Give Acme Cloud read access to Jira
       actions:
-        - ping
-        - sql-check
-        - confluence-check
+        - create-vendor
+        - approve-spend
+        - grant-system-access
+        - publish-vendor-page
 
   rovo:mcp:
     - key: agentgate-mcp
       name: AgentGate MCP
       tools:
-        - ping
+        - create-vendor
+        - approve-spend
+        - grant-system-access
+        - publish-vendor-page
 
   action:
-    - key: ping
-      name: Ping
-      function: ping-fn
-      actionVerb: GET
+    - key: create-vendor
+      name: create_vendor
+      function: create-vendor-fn
+      actionVerb: CREATE
       description: |
-        Returns a SHA-256 hash of the given message. Used to test that actions work.
+        Create a vendor record. Checked against the company policy first: may run now,
+        wait for approval in Jira, or be denied. Read the returned status.
       inputs:
-        message:
-          title: Message
+        name:
+          title: Vendor name
           type: string
           required: true
-          description: Any text to hash
-    - key: sql-check
-      name: SQL check
-      function: sql-check-fn
-      actionVerb: GET
-      description: |
-        Writes one test row to Forge SQL and returns the total row count.
-      inputs:
-        note:
-          title: Note
+          description: Company name, e.g. Acme Cloud
+        category:
+          title: Category
+          type: string
+          required: true
+          description: What the vendor provides, e.g. cloud hosting
+        country:
+          title: Country
+          type: string
+          required: true
+          description: Country the vendor operates from
+        contact:
+          title: Contact
+          type: string
+          required: true
+          description: Contact person or email at the vendor
+        data_access_level:
+          title: Data access level
+          type: string
+          required: true
+          description: "Which company data the vendor will see: none, internal or sensitive"
+        reason:
+          title: Reason
           type: string
           required: false
-          description: Optional text to store in the test row
-
-    - key: confluence-check
-      name: Confluence check
-      function: confluence-check-fn
-      actionVerb: GET
-      description: |
-        Lists up to 3 Confluence spaces to test Confluence API access.
-      inputs:
-        note:
-          title: Note
+          description: One sentence on why this is needed (shown to approvers)
+        agent_name:
+          title: Agent name
           type: string
           required: false
-          description: Optional, ignored
-
-  trigger:
-    - key: issue-updated
-      function: issue-updated-fn
-      events:
-        - avi:jira:updated:issue
-      filter:
-        ignoreSelf: true
-
-  webtrigger:
-    - key: db-probe
-      function: db-probe-fn
+          description: Name of the AI agent or client making this call, e.g. Claude
+    - key: approve-spend
+      name: approve_spend
+      function: approve-spend-fn
+      actionVerb: CREATE
+      description: |
+        Approve a spend with an existing vendor, in Indian rupees. Checked against the company
+        policy first: may run now, wait for approval in Jira, or be denied. Read the returned status.
+      inputs:
+        vendor:
+          title: Vendor
+          type: string
+          required: true
+          description: Name of an existing vendor
+        amount_inr:
+          title: Amount (INR)
+          type: number
+          required: true
+          description: Amount in rupees as a plain number, e.g. 240000
+        purpose:
+          title: Purpose
+          type: string
+          required: true
+          description: What the money is for
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: One sentence on why this is needed (shown to approvers)
+        agent_name:
+          title: Agent name
+          type: string
+          required: false
+          description: Name of the AI agent or client making this call, e.g. Claude
+    - key: grant-system-access
+      name: grant_system_access
+      function: grant-system-access-fn
+      actionVerb: CREATE
+      description: |
+        Give an existing vendor access to a company system. Checked against the company policy
+        first: may run now, wait for approval in Jira, or be denied. Read the returned status.
+      inputs:
+        vendor:
+          title: Vendor
+          type: string
+          required: true
+          description: Name of an existing vendor
+        system:
+          title: System
+          type: string
+          required: true
+          description: The system to access, e.g. Jira, CRM, Payroll
+        access_level:
+          title: Access level
+          type: string
+          required: true
+          description: "read, write or admin"
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: One sentence on why this is needed (shown to approvers)
+        agent_name:
+          title: Agent name
+          type: string
+          required: false
+          description: Name of the AI agent or client making this call, e.g. Claude
+    - key: publish-vendor-page
+      name: publish_vendor_page
+      function: publish-vendor-page-fn
+      actionVerb: CREATE
+      description: |
+        Publish (or refresh) a Confluence page summarising an existing vendor, its spend and access.
+        Checked against the company policy first. Read the returned status.
+      inputs:
+        vendor:
+          title: Vendor
+          type: string
+          required: true
+          description: Name of an existing vendor
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: One sentence on why this is needed
+        agent_name:
+          title: Agent name
+          type: string
+          required: false
+          description: Name of the AI agent or client making this call, e.g. Claude
 
   sql:
     - key: main
       engine: mysql
 
   function:
-    - key: ping-fn
-      handler: index.ping
-    - key: sql-check-fn
-      handler: index.sqlCheck
-    - key: issue-updated-fn
-      handler: index.onIssueUpdated
-    - key: confluence-check-fn
-      handler: index.confluenceCheck
-    - key: db-probe-fn
-      handler: index.dbProbe
+    - key: create-vendor-fn
+      handler: index.createVendor
+    - key: approve-spend-fn
+      handler: index.approveSpend
+    - key: grant-system-access-fn
+      handler: index.grantSystemAccess
+    - key: publish-vendor-page-fn
+      handler: index.publishVendorPage
 
 app:
   id: ari:cloud:ecosystem::app/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6
@@ -109,5 +209,7 @@ app:
 
 permissions:
   scopes:
-    - read:jira-work
-    - read:space:confluence
+    - read:page:confluence # read the policy page and find vendor pages
+    - write:page:confluence # create the sample policy page and publish vendor pages
+    - read:space:confluence # find a space to hold the policy page
+    - read:jira-work # read approval work items (and required: a Jira-required app with a rovo:agent must have a Jira scope, else deploy fails "Agent not allowed")

@@ -1,62 +1,44 @@
-// Day-1 hello world: one handler per platform check.
-import { createHash } from 'crypto';
-import { sql, migrationRunner } from '@forge/sql';
+// Forge entry points. Each handler is a thin wrapper: work out the caller, then hand over to governedExecute.
 
-// Check 6: Node crypto works in the Forge runtime.
-export async function ping(payload: { message?: string }, context: unknown) {
-  const message = payload.message ?? '';
-  const hash = createHash('sha256').update(message).digest('hex');
-  console.log('ping called', JSON.stringify({ payload, context }));
-  return { message, sha256: hash, at: new Date().toISOString() };
+import { ActionName } from './actions/definitions';
+import { executeAction, formatInr } from './actions/executors';
+import { createApproval } from './approvals/jira';
+import { callerFromForge } from './caller';
+import { governedExecute, GovernedDeps, GovernedResult } from './governed';
+import { appendLedger } from './ledger/store';
+import { loadPolicy } from './policy/source';
+
+const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger };
+
+// What the agent reads back. The message says plainly what did and did not happen.
+function toAgentReply(action: ActionName, input: Record<string, unknown>, result: GovernedResult) {
+  switch (result.status) {
+    case 'done':
+      return { status: 'done', message: `Done: ${result.summary}.`, rule: result.matchedRule, ledgerRecord: result.ledgerRecord };
+    case 'pending_approval': {
+      const what = action === 'approve_spend' ? `${action} ${formatInr(Number(input.amount_inr))}` : action;
+      return {
+        status: 'pending_approval',
+        message: `NOT done yet: ${what} needs approval by ${result.approver}. Approval item: ${result.jiraKey}. It will run automatically if approved.`,
+        jiraKey: result.jiraKey, rule: result.matchedRule, ledgerRecord: result.ledgerRecord,
+      };
+    }
+    case 'denied':
+      return { status: 'denied', message: `Denied by policy. Nothing was done.`, rule: result.matchedRule, ledgerRecord: result.ledgerRecord };
+    case 'failed':
+      return { status: 'failed', message: `Failed, nothing was done: ${result.error}`, ledgerRecord: result.ledgerRecord };
+  }
 }
 
-// Check 5: Forge SQL works (create table, insert, count).
-const migrations = migrationRunner.enqueue(
-  'v001_create_day1_check',
-  `CREATE TABLE IF NOT EXISTS day1_check (
-     id INT PRIMARY KEY AUTO_INCREMENT,
-     note VARCHAR(200) NOT NULL,
-     created_at VARCHAR(40) NOT NULL
-   )`
-);
-
-export async function sqlCheck(payload: { note?: string }) {
-  await migrations.run();
-  await sql
-    .prepare('INSERT INTO day1_check (note, created_at) VALUES (?, ?)')
-    .bindParams(payload.note ?? 'hello', new Date().toISOString())
-    .execute();
-  const result = await sql.prepare<{ total: number }>('SELECT COUNT(*) AS total FROM day1_check').execute();
-  return { rows: result.rows[0]?.total ?? 0 };
-}
-
-// Check 4: Jira trigger fires on update; log any status change from the changelog.
-export async function onIssueUpdated(event: any, context: any) {
-  const items: any[] = event?.changelog?.items ?? [];
-  const statusChange = items.find((item) => item.field === 'status');
-  console.log(
-    'issue updated',
-    event?.issue?.key,
-    statusChange ? `status: ${statusChange.fromString} -> ${statusChange.toString}` : 'no status change'
-  );
-}
-
-// Temporary: can this install call the Confluence API?
-import api, { route } from '@forge/api';
-export async function confluenceCheck(_payload: unknown, context: any) {
-  const res = await api.asApp().requestConfluence(route`/wiki/api/v2/spaces?limit=3`);
-  const body = await res.text();
-  console.log('confluence check', context?.installContext, res.status, body.slice(0, 300));
-  return { status: res.status, installContext: context?.installContext, body: body.slice(0, 500) };
-}
-
-// Temporary: which database does each installation see?
-export async function dbProbe(_request: unknown, context: any) {
-  const result = await sqlCheck({ note: 'probe ' + context?.installContext });
-  const confluence = await confluenceCheck({}, context);
-  return {
-    statusCode: 200,
-    headers: { 'Content-Type': ['application/json'] },
-    body: JSON.stringify({ installContext: context?.installContext, rows: result.rows, confluenceStatus: confluence.status, confluenceBody: confluence.body.slice(0, 150) }),
+function handler(action: ActionName) {
+  return async (payload: any, context: any) => {
+    const { context: _forgeContext, ...input } = payload ?? {};
+    const result = await governedExecute(action, input, callerFromForge(payload, context), deps);
+    return toAgentReply(action, input, result);
   };
 }
+
+export const createVendor = handler('create_vendor');
+export const approveSpend = handler('approve_spend');
+export const grantSystemAccess = handler('grant_system_access');
+export const publishVendorPage = handler('publish_vendor_page');
