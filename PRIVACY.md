@@ -1,6 +1,6 @@
 # Privacy policy: AgentGate
 
-> "AgentGate" is a placeholder name. Replace it, and fill in the [bracketed] contact details, before publishing.
+> "AgentGate" is a working name; the final product name will replace it.
 
 **Last updated:** 8 December 2026
 
@@ -55,4 +55,6 @@ The app is a business tool and is not directed at children.
 Changes to this policy will be published at this address with a new "Last updated" date.
 
 ## Contact
-[Developer name or team], [email or URL].
+Questions, privacy requests and deletion requests: open an issue at
+https://github.com/NaveenVikramR/agentic-lassian/issues. Please don't include personal data in a public issue;
+say you have a privacy request and you will be contacted to continue privately.
