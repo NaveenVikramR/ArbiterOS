@@ -47,7 +47,8 @@ export function describeRequest(action: string, input: Record<string, unknown>):
 async function firstIssueTypeId(projectKey: string): Promise<string> {
   const data = await jira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`);
   const types: any[] = data?.issueTypes ?? data?.values ?? [];
-  const usable = types.find((t) => !t.subtask);
+  // Prefer a plain "Task"; otherwise any non-sub-task type (the list order is not guaranteed).
+  const usable = types.find((t) => t.name === 'Task') ?? types.find((t) => !t.subtask);
   if (!usable) throw new Error(`project ${projectKey} not found or has no issue types (see README setup)`);
   return usable.id;
 }
