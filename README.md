@@ -66,6 +66,7 @@ On first use the app creates a page called **AgentGate Policy** with a sample ta
 | approve_spend | amount_inr <= 100000 | LOW | - |
 | grant_system_access | access_level = admin | HIGH | security-lead |
 | grant_system_access | access_level = read | LOW | - |
+| grant_system_access | access_level = write | BLOCK | - |
 | create_vendor | data_access_level = sensitive | HIGH | legal-lead |
 | create_vendor | data_access_level != sensitive | LOW | - |
 | publish_vendor_page | always | LOW | - |

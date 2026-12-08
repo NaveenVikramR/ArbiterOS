@@ -86,6 +86,7 @@ describe('handleStatusChange', () => {
     expect(deps.latestComment).toHaveBeenCalledWith('AGENTGATE-7', 'acc-priya');
     expect(ledger[0]).toMatchObject({ decision: 'rejected', outcome: 'rejected, not executed. Reason: Budget frozen until Q1' });
     expect(comments[0]).toContain('not executed');
+    expect(comments[0]).toContain('Reason: Budget frozen until Q1');
     expect(statuses.get('AGENTGATE-7')).toBe('rejected');
   });
 

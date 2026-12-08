@@ -96,7 +96,8 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
     const outcome = `rejected, not executed. Reason: ${comment ?? 'no comment given'}`;
     const { seq } = await deps.appendLedger({ ...base, decision: 'rejected', outcome });
     await deps.finish(request.jiraKey, 'rejected', outcome);
-    await deps.addComment(change.issueKey, `AgentGate: rejected by ${approverName}. The action was not executed. Ledger record #${seq}.`);
+    await deps.addComment(change.issueKey,
+      `AgentGate: rejected by ${approverName}. The action was not executed. Reason: ${comment ?? 'no comment given'}. Ledger record #${seq}.`);
     return { handled: true, decision: 'rejected', ledgerRecord: seq };
   }
 

@@ -22,6 +22,7 @@ The <code>*</code> row is the catch-all. If a row cannot be read, that action ne
 <tr><td>approve_spend</td><td>amount_inr &lt;= 100000</td><td>LOW</td><td>-</td></tr>
 <tr><td>grant_system_access</td><td>access_level = admin</td><td>HIGH</td><td>security-lead</td></tr>
 <tr><td>grant_system_access</td><td>access_level = read</td><td>LOW</td><td>-</td></tr>
+<tr><td>grant_system_access</td><td>access_level = write</td><td>BLOCK</td><td>-</td></tr>
 <tr><td>create_vendor</td><td>data_access_level = sensitive</td><td>HIGH</td><td>legal-lead</td></tr>
 <tr><td>create_vendor</td><td>data_access_level != sensitive</td><td>LOW</td><td>-</td></tr>
 <tr><td>publish_vendor_page</td><td>always</td><td>LOW</td><td>-</td></tr>
