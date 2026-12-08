@@ -6,12 +6,12 @@ import { createPage, findPageByTitle, firstGlobalSpaceId, ConfluencePage } from 
 import { parsePolicy, Policy } from './parser';
 import { extractTableRows } from './table';
 
-export const POLICY_PAGE_TITLE = 'AgentGate Policy';
+export const POLICY_PAGE_TITLE = 'ArbiterOS Policy';
 const CACHE_MS = 10_000;
 
 // The sample policy shipped with the app. Written once if the page does not exist yet.
 const SAMPLE_POLICY_PAGE = `
-<p>This page is the policy for AI agent actions governed by AgentGate. Every agent call (Rovo or MCP) is checked
+<p>This page is the policy for AI agent actions governed by ArbiterOS. Every agent call (Rovo or MCP) is checked
 against this table, top to bottom. The first matching row decides. Edit it like any page: changes apply on the next call.</p>
 <p><strong>Condition</strong>: <code>field op value</code> with <code>&gt; &gt;= &lt; &lt;= = !=</code>, or <code>always</code>.
 <strong>Risk</strong>: LOW runs immediately, HIGH waits for approval in Jira, BLOCK is always denied.

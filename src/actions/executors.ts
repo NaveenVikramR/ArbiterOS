@@ -73,7 +73,7 @@ async function publishVendorPage(input: ActionInput): Promise<string> {
   const spendRows = spends.rows.map((s) => `<tr><td>${formatInr(Number(s.amount_inr))}</td><td>${e(s.purpose)}</td><td>${s.created_at.slice(0, 10)}</td></tr>`).join('');
   const grantRows = grants.rows.map((g) => `<tr><td>${e(g.system_name)}</td><td>${e(g.access_level)}</td><td>${g.created_at.slice(0, 10)}</td></tr>`).join('');
   const body = `
-<p>Vendor summary published by AgentGate. Every change listed here went through the agent policy and is in the audit ledger.</p>
+<p>Vendor summary published by ArbiterOS. Every change listed here went through the agent policy and is in the audit ledger.</p>
 <table><tbody>
 <tr><th>Name</th><td>${e(vendor.name)}</td></tr>
 <tr><th>Category</th><td>${e(vendor.category)}</td></tr>

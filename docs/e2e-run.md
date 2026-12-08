@@ -1,7 +1,7 @@
 # End-to-end run (2026-12-08)
 
 Run live on the demo site, development environment (app 6.4.0, fixes below in 6.5.0), through Rovo
-chat with the AgentGate agent, Jira, Confluence and the admin page. Every row passed.
+chat with the ArbiterOS agent (then still called AgentGate), Jira, Confluence and the admin page. Every row passed.
 
 | # | What was done | Expected | Result |
 |---|---|---|---|

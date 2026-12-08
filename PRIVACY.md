@@ -1,17 +1,15 @@
-# Privacy policy: AgentGate
-
-> "AgentGate" is a working name; the final product name will replace it.
+# Privacy policy: ArbiterOS
 
 **Last updated:** 8 December 2026
 
-AgentGate is an Atlassian Forge app built as a hackathon project for Codegeist 2026. It checks actions requested by AI
+ArbiterOS is an Atlassian Forge app built as a hackathon project for Codegeist 2026. It checks actions requested by AI
 agents against a policy, routes risky ones to a person for approval, and keeps an audit trail. This policy explains
 what data the app handles and where it stays.
 
 ## Where your data lives
-AgentGate runs entirely on Atlassian's Forge platform. All of its data is stored in the Atlassian site where it is
+ArbiterOS runs entirely on Atlassian's Forge platform. All of its data is stored in the Atlassian site where it is
 installed, in Forge-hosted storage (Forge SQL) and in your own Jira and Confluence. **The app makes no network calls
-outside Atlassian, uses no third-party services, and never sends your data to the developer.** AgentGate is
+outside Atlassian, uses no third-party services, and never sends your data to the developer.** ArbiterOS is
 eligible for Atlassian's *Runs on Atlassian* program, which covers apps that do not send data outside Atlassian.
 
 ## What the app stores
@@ -56,5 +54,5 @@ Changes to this policy will be published at this address with a new "Last update
 
 ## Contact
 Questions, privacy requests and deletion requests: open an issue at
-https://github.com/NaveenVikramR/agentic-lassian/issues. Please don't include personal data in a public issue;
+https://github.com/NaveenVikramR/ArbiterOS/issues. Please don't include personal data in a public issue;
 say you have a privacy request and you will be contacted to continue privately.

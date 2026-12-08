@@ -76,7 +76,7 @@ export async function createApproval(request: ApprovalRequest): Promise<{ jiraKe
           line('Agent\'s stated reason', request.reason),
           line('Matched policy rule', request.decision.matchedRule),
         ] },
-        paragraph(text('Inputs (stored by AgentGate; editing this ticket does not change what runs):', true)),
+        paragraph(text('Inputs (stored by ArbiterOS; editing this ticket does not change what runs):', true)),
         { type: 'bulletList', content: inputLines }
       ),
     },

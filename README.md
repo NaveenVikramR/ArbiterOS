@@ -1,11 +1,9 @@
-# AgentGate
-
-> "AgentGate" is a placeholder name. The final name will replace it before submission.
+# ArbiterOS
 
 **A policy gate, human approvals and a tamper-evident audit trail for AI agents working in Atlassian.**
 
 AI agents can now act inside Jira and Confluence, both from Rovo and from outside clients such as Claude
-over MCP. AgentGate puts one gate in front of those actions:
+over MCP. ArbiterOS puts one gate in front of those actions:
 
 - **Policy as a Confluence page.** Rules live in a plain table that anyone can read and edit. No code, no redeploy.
 - **Risky actions wait for a human.** A HIGH-risk call creates a Jira approval item and does nothing until
@@ -58,7 +56,7 @@ which client it came from, so the optional `agent_name` input is stored as *self
 verified identity. The user is always the Atlassian account behind the call.
 
 ### 2. Policy as a Confluence page
-On first use the app creates a page called **AgentGate Policy** with a sample table:
+On first use the app creates a page called **ArbiterOS Policy** with a sample table:
 
 | Action | Condition | Risk | Approver |
 |---|---|---|---|
@@ -110,7 +108,7 @@ Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spen
   development environment.
 
 ### Admin page
-**Jira → Apps → AgentGate** has three tabs:
+**Jira → Apps → ArbiterOS** has three tabs:
 - **Runs:** the ledger, newest first, with the verification result. Records at or after a broken link are marked *untrusted*.
 - **Pending approvals:** items waiting in Jira, linked to the work items.
 - **Policy:** the rules as the app actually parsed them, plus any rows it could not read.
@@ -119,7 +117,7 @@ Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spen
 
 ## Install the app
 
-[**Install AgentGate on your Atlassian site**](https://developer.atlassian.com/console/install/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6?signature=AYABeIqsCkkH4eZU1nOUyqZ857wAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB3HadLqxYiIMfCGp6%2F%2Fed2QAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDKKx6FhSqxOnb9%2FvyAIBEIA7TmEcMs1DoK%2BOZHgr7d7FI4TEU7jODZA6Pr7kDhS34fZ381CYOqTXRC99%2FdFfEtDx6uwjv6uJl7rOvMYAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXU7HytocmvZHYSAM3iovyAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMTy9yY1o%2BKZaDPAfkAgEQgDvXGICy3OVFrwK0rO0HKWz3oUa6N9UUvJXGX%2F3cPRJghRDfU2caMaGTErVizJ1%2F68s%2FnsmLvQMdOUmEOAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEASvhLn2%2Bnl5DuYpevUThhGYAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAylHfSADY8ytSxwzHICARCAO1oaluZmS9l2p1X1o9qli5%2FLdMLJIW3PowOeUreqlOslYK8UkB8hNtH79i73LonJeztVXoF%2BYXihE3HRAgAAAAAMAAAQAAAAAAAAAAAAAAAAABlKHiN%2FDhL1TnqXU1Gwgcj%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADIKnG4Dr1m6iRWR9Sgbti26%2BY69FELxIV7KNpJfK3oP5en3%2Fco7n3P6vdmxyKuII7vUM2QlPFrB7Km9F8RFlel0a78%3D&product=jira&product=confluence) (production build; Jira required, Confluence connected to the same installation). Then do the one-time steps under *Then, once per site* below.
+[**Install ArbiterOS on your Atlassian site**](https://developer.atlassian.com/console/install/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6?signature=AYABeIqsCkkH4eZU1nOUyqZ857wAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB3HadLqxYiIMfCGp6%2F%2Fed2QAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDKKx6FhSqxOnb9%2FvyAIBEIA7TmEcMs1DoK%2BOZHgr7d7FI4TEU7jODZA6Pr7kDhS34fZ381CYOqTXRC99%2FdFfEtDx6uwjv6uJl7rOvMYAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHXU7HytocmvZHYSAM3iovyAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMTy9yY1o%2BKZaDPAfkAgEQgDvXGICy3OVFrwK0rO0HKWz3oUa6N9UUvJXGX%2F3cPRJghRDfU2caMaGTErVizJ1%2F68s%2FnsmLvQMdOUmEOAAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEASvhLn2%2Bnl5DuYpevUThhGYAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAylHfSADY8ytSxwzHICARCAO1oaluZmS9l2p1X1o9qli5%2FLdMLJIW3PowOeUreqlOslYK8UkB8hNtH79i73LonJeztVXoF%2BYXihE3HRAgAAAAAMAAAQAAAAAAAAAAAAAAAAABlKHiN%2FDhL1TnqXU1Gwgcj%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADIKnG4Dr1m6iRWR9Sgbti26%2BY69FELxIV7KNpJfK3oP5en3%2Fco7n3P6vdmxyKuII7vUM2QlPFrB7Km9F8RFlel0a78%3D&product=jira&product=confluence) (production build; Jira required, Confluence connected to the same installation). Then do the one-time steps under *Then, once per site* below.
 
 ## Setup (deploy your own copy)
 
@@ -143,14 +141,14 @@ The app declares Jira as required and Confluence as optional (`app.compatibility
    In *Space settings → Work types → Workflow*, add two statuses, **Approved** and **Rejected**, both with
    "Allow transitions from any status". (*Declined* also counts as a rejection.)
 2. **Allow MCP clients** (optional, for Claude/Cursor): admin.atlassian.com → your site →
-   *Site settings → Connected apps* → AgentGate → *View app details* → TOOLS →
+   *Site settings → Connected apps* → ArbiterOS → *View app details* → TOOLS →
    turn on **Expose tools to MCP-compatible apps**.
 3. **Connect an MCP client** to `https://mcp.atlassian.com/forge/<your-app-id>`.
    In a development install the tool names end with the environment, e.g. `…_development`.
-4. The **AgentGate Policy** page is created automatically in your first global Confluence space the first
+4. The **ArbiterOS Policy** page is created automatically in your first global Confluence space the first
    time an action runs. Edit its table to change the rules.
 
-**Try it** in Rovo chat by picking the *AgentGate* agent:
+**Try it** in Rovo chat by picking the *ArbiterOS* agent:
 - "Onboard Acme Cloud as a cloud hosting vendor in India, internal data access": LOW, runs now.
 - "Approve a spend of 240000 INR for Acme Cloud for the annual plan": HIGH, creates `AGENTGATE-1` and does not run yet.
 - Move `AGENTGATE-1` to **Approved**: it runs and comments the result.

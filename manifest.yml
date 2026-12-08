@@ -1,10 +1,10 @@
-# "AgentGate" is a placeholder name; final name TBD.
+# ArbiterOS. Module keys keep the original "agentgate" prefix: changing a key would make Forge treat it as a new module.
 # Every action below is defined ONCE and used by both the Rovo agent and the MCP server,
 # so Rovo and outside agents (Claude, Cursor, ...) go through the same policy gate.
 modules:
   rovo:agent:
     - key: agentgate-agent
-      name: AgentGate
+      name: ArbiterOS
       # One agent with two roles: Forge rejected a second rovo:agent in this app ("Agent not allowed").
       description: Onboards vendors under company policy, and audits what agents did from the tamper-evident ledger.
       prompt: |
@@ -26,7 +26,7 @@ modules:
         If a vendor does not exist yet, create it before spend, access or publishing.
         Amounts are in Indian rupees (amount_inr), as a plain number such as 240000.
 
-        JOB 2 - AUDITING: answer questions about what AI agents did, using ONLY the AgentGate
+        JOB 2 - AUDITING: answer questions about what AI agents did, using ONLY the ArbiterOS
         ledger. Every record has an ID like #7.
         - Use query_ledger to find records. Filter by action, decision (allowed, pending_approval,
           approved, rejected, denied, failed) or free text (a vendor name, a Jira key such as AGENTGATE-1).
@@ -54,7 +54,7 @@ modules:
 
   rovo:mcp:
     - key: agentgate-mcp
-      name: AgentGate MCP
+      name: ArbiterOS MCP
       tools:
         - create-vendor
         - approve-spend
@@ -202,7 +202,7 @@ modules:
       function: query-ledger-fn
       actionVerb: GET
       description: |
-        Search the AgentGate audit ledger. Returns matching records newest first, each with a
+        Search the ArbiterOS audit ledger. Returns matching records newest first, each with a
         citable ID such as #7. All filters are optional.
       inputs:
         action:
@@ -268,7 +268,7 @@ modules:
 
   jira:globalPage:
     - key: agentgate-page
-      title: AgentGate
+      title: ArbiterOS
       resource: admin-page
       resolver:
         function: ui-resolver-fn

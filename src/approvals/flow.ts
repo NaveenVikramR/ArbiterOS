@@ -97,7 +97,7 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
     const { seq } = await deps.appendLedger({ ...base, decision: 'rejected', outcome });
     await deps.finish(request.jiraKey, 'rejected', outcome);
     await deps.addComment(change.issueKey,
-      `AgentGate: rejected by ${approverName}. The action was not executed. Reason: ${comment ?? 'no comment given'}. Ledger record #${seq}.`);
+      `ArbiterOS: rejected by ${approverName}. The action was not executed. Reason: ${comment ?? 'no comment given'}. Ledger record #${seq}.`);
     return { handled: true, decision: 'rejected', ledgerRecord: seq };
   }
 
@@ -116,8 +116,8 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
   await deps.addComment(
     change.issueKey,
     finalStatus === 'done'
-      ? `AgentGate: approved by ${approverName} and executed. Result: ${outcome}. Ledger record #${seq}.`
-      : `AgentGate: approved by ${approverName}, but execution failed: ${outcome}. Ledger record #${seq}.`
+      ? `ArbiterOS: approved by ${approverName} and executed. Result: ${outcome}. Ledger record #${seq}.`
+      : `ArbiterOS: approved by ${approverName}, but execution failed: ${outcome}. Ledger record #${seq}.`
   );
   return { handled: true, decision: 'approved', ledgerRecord: seq };
 }

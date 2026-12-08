@@ -1,6 +1,6 @@
 # Devpost submission text (draft)
 
-> Placeholder name "AgentGate"; swap in the final name. Categories: **Apps for Business Teams**,
+> Categories: **Apps for Business Teams**,
 > **Best app with Atlassian MCP**, **Best Agents (Rovo)**.
 
 **Tagline:** One policy gate, human approvals and a tamper-evident audit trail for every AI agent action in Jira and Confluence.
@@ -15,7 +15,7 @@ on the risky things? Can we prove what happened afterwards?* We wanted those ans
 already work: a Confluence page for the rules, a Jira item for the sign-off.
 
 ## What it does
-AgentGate puts one gate in front of agent actions. The demo is vendor onboarding (fictional vendors, amounts
+ArbiterOS puts one gate in front of agent actions. The demo is vendor onboarding (fictional vendors, amounts
 in rupees) with four actions: create a vendor, approve spend, grant system access, publish a vendor page.
 
 - **Policy is a Confluence table** (`Action | Condition | Risk | Approver`). LOW runs immediately, HIGH waits

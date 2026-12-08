@@ -1,18 +1,16 @@
 # Demo video script (draft)
 
-> Placeholder name "AgentGate" throughout; swap in the final name before recording.
 > Target length: about 3 minutes. **Check the maximum length in the Codegeist rules on Devpost before recording.**
 
 ## Before you record (checklist)
 
-- [ ] Final app name swapped in (manifest `name` fields, README, this script), redeployed.
 - [ ] MCP check passed from the claude.ai Chat tab (otherwise cut scene 5).
 - [ ] Browser at 100% zoom, one window, notifications off. Close other tabs.
 - [ ] Use a **new** fake vendor for the "create" shot. Acme Cloud and Nimbus Analytics already exist, and
       creating a duplicate fails. Suggested: *Zephyr Print Services* (fictional).
 - [ ] Ledger is intact (Runs tab green) and the policy page has its 9 rows (BLOCK row included, no broken rows).
 - [ ] AGENTGATE-3 (Payroll admin) is still pending, to show on the Pending tab.
-- [ ] Rovo chat: pick the AgentGate agent before you start, so the shot doesn't show the picker.
+- [ ] Rovo chat: pick the ArbiterOS agent before you start, so the shot doesn't show the picker.
 
 ---
 
@@ -20,14 +18,14 @@
 
 | # | Time | On screen | Narration (say roughly this) |
 |---|---|---|---|
-| 1 | 0:00–0:20 | Title card, then Rovo chat open in Jira | "AI agents can now act inside Jira and Confluence, from Rovo and from outside tools like Claude. So who decides what an agent is allowed to do, and who can prove what it did? This is AgentGate." |
-| 2 | 0:20–0:40 | Confluence: **AgentGate Policy** page, scroll the table | "The rules are a plain Confluence table: action, condition, risk, approver. LOW runs now, HIGH needs a human, BLOCK is never allowed. Anyone can read it; editing it changes behaviour on the next call, with no deploy." |
+| 1 | 0:00–0:20 | Title card, then Rovo chat open in Jira | "AI agents can now act inside Jira and Confluence, from Rovo and from outside tools like Claude. So who decides what an agent is allowed to do, and who can prove what it did? This is ArbiterOS." |
+| 2 | 0:20–0:40 | Confluence: **ArbiterOS Policy** page, scroll the table | "The rules are a plain Confluence table: action, condition, risk, approver. LOW runs now, HIGH needs a human, BLOCK is never allowed. Anyone can read it; editing it changes behaviour on the next call, with no deploy." |
 | 3 | 0:40–1:00 | Rovo: *"Onboard Zephyr Print Services, a print vendor in India, contact hello@zephyr.example, internal data access."* → confirm → reply shows **Done** + rule | "A low-risk request runs straight away, and the agent says which rule allowed it." |
-| 4 | 1:00–1:45 | Rovo: *"Approve a 240000 INR spend for Zephyr Print Services for annual printing."* → reply says **NOT done yet**, key AGENTGATE-n. Open the Jira item: description, approver role, matched rule. Move it to **Approved**. Refresh: the AgentGate comment says it ran. | "₹2,40,000 is over the finance limit, so nothing happens yet, and the agent says so plainly. It never claims a pending action ran. AgentGate opens a Jira item for the finance lead. The request is stored by the app, so editing the ticket can't change what runs. When it's approved, the stored action runs exactly once, and the result is commented back." |
-| 5 | 1:45–2:05 | claude.ai with the AgentGate connector: *"Approve a 300000 INR spend for Nimbus Analytics."* → "NOT done… AGENTGATE-n" | "The same actions are exposed to outside agents over Atlassian's MCP server, and they hit the same gate. Claude gets the same answer Rovo would: pending, with the approval key." |
+| 4 | 1:00–1:45 | Rovo: *"Approve a 240000 INR spend for Zephyr Print Services for annual printing."* → reply says **NOT done yet**, key AGENTGATE-n. Open the Jira item: description, approver role, matched rule. Move it to **Approved**. Refresh: the ArbiterOS comment says it ran. | "₹2,40,000 is over the finance limit, so nothing happens yet, and the agent says so plainly. It never claims a pending action ran. ArbiterOS opens a Jira item for the finance lead. The request is stored by the app, so editing the ticket can't change what runs. When it's approved, the stored action runs exactly once, and the result is commented back." |
+| 5 | 1:45–2:05 | claude.ai with the ArbiterOS connector: *"Approve a 300000 INR spend for Nimbus Analytics."* → "NOT done… AGENTGATE-n" | "The same actions are exposed to outside agents over Atlassian's MCP server, and they hit the same gate. Claude gets the same answer Rovo would: pending, with the approval key." |
 | 6 | 2:05–2:15 | Rovo: *"Give Zephyr Print Services write access to CRM."* → **Denied** | "And a BLOCK rule is simply refused." |
 | 7 | 2:15–2:45 | Rovo: *"Is the audit trail intact? What happened to the Zephyr spend?"* → answer cites record IDs. Then *"For the demo, tamper with record 3"* → *"verify"* → **BROKEN at #3** → *"restore record 3"* | "Every decision goes into a hash-chained ledger. Each record includes the hash of the one before it. The same agent can audit it, citing record numbers. If anyone edits a record in the database, here on purpose with a development-only tool, verification catches it and says where the chain breaks." |
-| 8 | 2:45–3:00 | Jira → Apps → AgentGate: Runs tab (green), Pending tab (AGENTGATE-3), Policy tab | "Admins get one page: every run, what's waiting for approval, and the policy as the app actually reads it. One gate for Rovo and MCP, running entirely on Atlassian, with least-privilege scopes. AgentGate." |
+| 8 | 2:45–3:00 | Jira → Apps → ArbiterOS: Runs tab (green), Pending tab (AGENTGATE-3), Policy tab | "Admins get one page: every run, what's waiting for approval, and the policy as the app actually reads it. One gate for Rovo and MCP, running entirely on Atlassian, with least-privilege scopes. ArbiterOS." |
 
 ## Fallbacks
 - Rovo asks for confirmation before each action. Keep it in the shot: it shows the user stays in control.
