@@ -12,6 +12,9 @@ import { describeVerify, filterRecords, restoredOutcome, tamperAllowed, tampered
 import { appendLedger, readLedger, setOutcomeUnsafe, verifyLedger } from './ledger/store';
 import { loadPolicy } from './policy/source';
 
+// Backend for the admin page (src/frontend/index.tsx).
+export { handler as uiResolver } from './ui/resolver';
+
 const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger };
 
 // What the agent reads back. The message says plainly what did and did not happen.

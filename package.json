@@ -10,10 +10,15 @@
   },
   "dependencies": {
     "@forge/api": "^8.6.0",
-    "@forge/sql": "latest"
+    "@forge/bridge": "^7.5.0",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "@forge/sql": "latest",
+    "react": "^18.3.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/react": "^18.3.32",
     "typescript": "^5.6.0",
     "vitest": "^5.1.2"
   }

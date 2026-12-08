@@ -266,6 +266,14 @@ modules:
         ignoreSelf: true
         expression: event.issue.fields?.project?.key == 'AGENTGATE'
 
+  jira:globalPage:
+    - key: agentgate-page
+      title: AgentGate
+      resource: admin-page
+      resolver:
+        function: ui-resolver-fn
+      render: native
+
   sql:
     - key: main
       engine: mysql
@@ -287,6 +295,12 @@ modules:
       handler: index.verifyLedgerAction
     - key: tamper-ledger-fn
       handler: index.tamperLedger
+    - key: ui-resolver-fn
+      handler: index.uiResolver
+
+resources:
+  - key: admin-page
+    path: src/frontend/index.tsx
 
 app:
   id: ari:cloud:ecosystem::app/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6
