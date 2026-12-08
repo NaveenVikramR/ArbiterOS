@@ -55,3 +55,16 @@ export async function readLedger(): Promise<LedgerRecord[]> {
 export async function verifyLedger(): Promise<VerifyResult> {
   return verifyChain(await readLedger());
 }
+
+/**
+ * DEV-ONLY demo: rewrites one record's outcome in place WITHOUT recomputing its hash.
+ * The caller (index.ts) checks the environment first.
+ */
+export async function setOutcomeUnsafe(seq: number, change: (outcome: string) => string): Promise<string | null> {
+  await ensureSchema();
+  const result = await sql.prepare<LedgerRow>('SELECT * FROM ledger WHERE seq = ?').bindParams(seq).execute();
+  if (!result.rows[0]) return null;
+  const outcome = change(result.rows[0].outcome);
+  await sql.prepare('UPDATE ledger SET outcome = ? WHERE seq = ?').bindParams(outcome, seq).execute();
+  return outcome;
+}

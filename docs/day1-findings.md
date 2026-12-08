@@ -76,3 +76,12 @@ Confluence API returns 200, and admin shows a **single** "Expose tools to MCP-co
 
 Judge setup consequence: install into Jira first (`forge install -p Jira`), then Confluence.
 Marketplace note from the docs: multi-app apps can only be listed as paid apps. Not relevant (no Marketplace listing planned).
+
+## Later finding (Dec 8): only one Rovo agent per app here
+
+Adding a second `rovo:agent` (a separate "AgentGate Auditor") fails `forge lint` / deploy with
+`Agent not allowed (MANIFEST_INVALID_RULE)`, even for a minimal agent. The check runs on Atlassian's
+side and is not in the CLI code; the rovo:agent and app-compatibility docs state no such limit.
+Decision (agreed with the owner): one agent with two roles, onboarding and auditing, sharing the
+same governed actions plus `query_ledger`, `verify_ledger` and the dev-only `tamper_ledger`.
+`getAppContext().environmentType` returned `DEVELOPMENT` live, so the tamper guard works.

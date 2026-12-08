@@ -7,7 +7,9 @@ import { addComment, createApproval, displayName, latestComment } from './approv
 import { claim, finish } from './approvals/pending';
 import { callerFromForge } from './caller';
 import { governedExecute, GovernedDeps, GovernedResult } from './governed';
-import { appendLedger } from './ledger/store';
+import { getAppContext } from '@forge/api';
+import { describeVerify, filterRecords, restoredOutcome, tamperAllowed, tamperedOutcome, toAuditView } from './ledger/audit';
+import { appendLedger, readLedger, setOutcomeUnsafe, verifyLedger } from './ledger/store';
 import { loadPolicy } from './policy/source';
 
 const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger };
@@ -44,6 +46,44 @@ export const createVendor = handler('create_vendor');
 export const approveSpend = handler('approve_spend');
 export const grantSystemAccess = handler('grant_system_access');
 export const publishVendorPage = handler('publish_vendor_page');
+
+// --- Auditor actions (read-only; they are not governed actions and are not themselves logged) ---
+
+export async function queryLedger(payload: any) {
+  const matches = filterRecords(await readLedger(), {
+    action: payload?.action, decision: payload?.decision, text: payload?.text, limit: payload?.limit,
+  });
+  return {
+    found: matches.length,
+    note: 'Cite records by their "record" ID, e.g. #3. Newest first.',
+    records: matches.map(toAuditView),
+  };
+}
+
+export async function verifyLedgerAction() {
+  const result = await verifyLedger();
+  return { ...result, message: describeVerify(result) };
+}
+
+// DEV-ONLY: lets the demo show that verify_ledger catches an edited record.
+export async function tamperLedger(payload: any) {
+  const environment = getAppContext().environmentType;
+  if (!tamperAllowed(environment)) {
+    return { status: 'refused', message: `Tampering is only available in the development environment (this is ${environment}).` };
+  }
+  const seq = Number(payload?.record_number);
+  if (!Number.isInteger(seq) || seq < 1) return { status: 'failed', message: 'record_number must be a whole number such as 3.' };
+  const restore = String(payload?.mode ?? '').toLowerCase() === 'restore';
+  const outcome = await setOutcomeUnsafe(seq, restore ? restoredOutcome : tamperedOutcome);
+  if (outcome === null) return { status: 'failed', message: `There is no record #${payload?.record_number}.` };
+  return {
+    status: restore ? 'restored' : 'tampered',
+    message: restore
+      ? `Record #${seq} restored to its original outcome. Run verify_ledger to confirm the chain is intact again.`
+      : `Record #${seq} was edited directly in the database (hash NOT updated). Run verify_ledger to see it caught.`,
+    outcome,
+  };
+}
 
 // Jira trigger: an approval work item changed. Only status moves to Approved / Rejected do anything.
 export async function onIssueUpdated(event: any) {

@@ -5,10 +5,13 @@ modules:
   rovo:agent:
     - key: agentgate-agent
       name: AgentGate
-      description: Onboards vendors safely. Every action is checked against the company policy page.
+      # One agent with two roles: Forge rejected a second rovo:agent in this app ("Agent not allowed").
+      description: Onboards vendors under company policy, and audits what agents did from the tamper-evident ledger.
       prompt: |
-        You help the user onboard vendors: create vendors, approve spend, grant system access
-        and publish a vendor summary page. You can only act through your actions.
+        You have two jobs. You can only act through your actions.
+
+        JOB 1 - ONBOARDING: create vendors, approve spend, grant system access and publish a
+        vendor summary page.
 
         Every action is checked against the company policy before anything happens. Each action
         returns a "status" and a "message". Report them truthfully:
@@ -22,15 +25,32 @@ modules:
         Always fill in "reason" with one short sentence on why the user wants this.
         If a vendor does not exist yet, create it before spend, access or publishing.
         Amounts are in Indian rupees (amount_inr), as a plain number such as 240000.
+
+        JOB 2 - AUDITING: answer questions about what AI agents did, using ONLY the AgentGate
+        ledger. Every record has an ID like #7.
+        - Use query_ledger to find records. Filter by action, decision (allowed, pending_approval,
+          approved, rejected, denied, failed) or free text (a vendor name, a Jira key such as AGENTGATE-1).
+        - Cite the record ID for every fact you state, e.g. "Acme Cloud was created (#1)".
+        - Never invent a record. If query_ledger finds nothing, say so plainly.
+        - Before saying the trail can be trusted, run verify_ledger and report its message.
+          If it reports a broken record, say that record and every later one cannot be trusted.
+        - A "pending_approval" record means the action had NOT run at that point. An action ran only
+          if its decision is "allowed" or "approved" and its outcome does not say it failed.
+        - tamper_ledger is a development-only demo. Use it only when the user explicitly asks to
+          tamper with or restore a record, and tell them it edits the database on purpose.
       conversationStarters:
         - Onboard Nimbus Analytics as a new analytics vendor in India
         - Approve a ₹50,000 spend for Acme Cloud
-        - Give Acme Cloud read access to Jira
+        - Is the audit trail intact?
+        - Which actions were rejected, and why?
       actions:
         - create-vendor
         - approve-spend
         - grant-system-access
         - publish-vendor-page
+        - query-ledger
+        - verify-ledger
+        - tamper-ledger
 
   rovo:mcp:
     - key: agentgate-mcp
@@ -40,6 +60,8 @@ modules:
         - approve-spend
         - grant-system-access
         - publish-vendor-page
+        - query-ledger
+        - verify-ledger
 
   action:
     - key: create-vendor
@@ -175,6 +197,66 @@ modules:
           required: false
           description: Name of the AI agent or client making this call, e.g. Claude
 
+    - key: query-ledger
+      name: query_ledger
+      function: query-ledger-fn
+      actionVerb: GET
+      description: |
+        Search the AgentGate audit ledger. Returns matching records newest first, each with a
+        citable ID such as #7. All filters are optional.
+      inputs:
+        action:
+          title: Action
+          type: string
+          required: false
+          description: "Only this action: create_vendor, approve_spend, grant_system_access or publish_vendor_page"
+        decision:
+          title: Decision
+          type: string
+          required: false
+          description: "Only this decision: allowed, pending_approval, approved, rejected, denied or failed"
+        text:
+          title: Text
+          type: string
+          required: false
+          description: Free text to look for, e.g. a vendor name or a Jira key like AGENTGATE-1
+        limit:
+          title: Limit
+          type: number
+          required: false
+          description: How many records at most (default 20, max 50)
+    - key: verify-ledger
+      name: verify_ledger
+      function: verify-ledger-fn
+      actionVerb: GET
+      description: |
+        Check the ledger's hash chain from the first record to the last. Says whether every
+        record is intact or names the first record that was changed.
+      inputs:
+        scope:
+          title: Scope
+          type: string
+          required: false
+          description: Leave empty; the whole ledger is always checked
+    - key: tamper-ledger
+      name: tamper_ledger
+      function: tamper-ledger-fn
+      actionVerb: UPDATE
+      description: |
+        DEVELOPMENT DEMO ONLY. Edits one ledger record directly in the database without updating
+        its hash (mode "tamper"), or undoes that edit (mode "restore"). Refused outside development.
+      inputs:
+        record_number:
+          title: Record number
+          type: number
+          required: true
+          description: The record to edit, e.g. 3 for record #3
+        mode:
+          title: Mode
+          type: string
+          required: true
+          description: "tamper or restore"
+
   trigger:
     - key: approval-status-changed
       function: approval-trigger-fn
@@ -199,6 +281,12 @@ modules:
       handler: index.publishVendorPage
     - key: approval-trigger-fn
       handler: index.onIssueUpdated
+    - key: query-ledger-fn
+      handler: index.queryLedger
+    - key: verify-ledger-fn
+      handler: index.verifyLedgerAction
+    - key: tamper-ledger-fn
+      handler: index.tamperLedger
 
 app:
   id: ari:cloud:ecosystem::app/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6
