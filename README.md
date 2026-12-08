@@ -1,0 +1,217 @@
+# AgentGate
+
+> "AgentGate" is a placeholder name. The final name will replace it before submission.
+
+**A policy gate, human approvals and a tamper-evident audit trail for AI agents working in Atlassian.**
+
+AI agents can now act inside Jira and Confluence, both from Rovo and from outside clients such as Claude
+over MCP. AgentGate puts one gate in front of those actions:
+
+- **Policy as a Confluence page.** Rules live in a plain table that anyone can read and edit. No code, no redeploy.
+- **Risky actions wait for a human.** A HIGH-risk call creates a Jira approval item and does nothing until
+  someone moves it to *Approved*. Then the stored action runs exactly once.
+- **Every decision is recorded** in a hash-chained ledger. If someone edits a record directly in the database,
+  verification catches it.
+- **The same gate for Rovo and MCP.** Each action is defined once and exposed to both, so an outside agent
+  cannot take a side door.
+
+The demo scenario is vendor onboarding with fake vendors (Acme Cloud, Nimbus Analytics) and amounts in Indian rupees.
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    R[Rovo agent] --> G
+    M[Claude / any MCP client] --> G
+    G{governedExecute} -->|reads| P[(Policy page<br/>Confluence)]
+    G -->|LOW| X[Run action now]
+    G -->|HIGH| J[Create Jira approval item<br/>store the request]
+    G -->|BLOCK| D[Deny]
+    J -->|moved to Approved| T[Trigger runs stored action once]
+    J -->|moved to Rejected| N[Not run; reason logged]
+    X --> L[(Hash-chained ledger)]
+    J --> L
+    D --> L
+    T --> L
+    N --> L
+    A[Auditor: query / verify] --> L
+```
+
+### 1. One gate: `governedExecute`
+Four governed actions: `create_vendor`, `approve_spend`, `grant_system_access` and `publish_vendor_page`.
+Every call, whether from Rovo or MCP, goes through the same function ([src/governed.ts](src/governed.ts)):
+
+1. Validate the input (bad input becomes a `failed` record and nothing runs).
+2. Load the policy and find the decision.
+3. **BLOCK**: deny. **HIGH**: create an approval item and return `pending_approval` with its Jira key.
+   **LOW**: run the action.
+4. Write a ledger record in every case: platform (Rovo or MCP), agent, user, input, matched rule,
+   decision and outcome.
+
+The agent always gets back an honest status. Its instructions say it must never claim an action ran
+unless the status is `done`.
+
+**Who called?** A Rovo call carries an `agentId`, which is recorded as the agent. An MCP call doesn't say
+which client it came from, so the optional `agent_name` input is stored as *self-reported*, never as a
+verified identity. The user is always the Atlassian account behind the call.
+
+### 2. Policy as a Confluence page
+On first use the app creates a page called **AgentGate Policy** with a sample table:
+
+| Action | Condition | Risk | Approver |
+|---|---|---|---|
+| approve_spend | amount_inr > 100000 | HIGH | finance-lead |
+| approve_spend | amount_inr <= 100000 | LOW | - |
+| grant_system_access | access_level = admin | HIGH | security-lead |
+| grant_system_access | access_level = read | LOW | - |
+| create_vendor | data_access_level = sensitive | HIGH | legal-lead |
+| create_vendor | data_access_level != sensitive | LOW | - |
+| publish_vendor_page | always | LOW | - |
+| * | (no matching rule) | HIGH | ops-lead |
+
+- **Condition:** `field op value` with `>` `>=` `<` `<=` `=` `!=`, or `always`. Numbers compare as numbers;
+  text compares case-insensitively.
+- Rules are checked top to bottom and **the first match wins**. `*` is the catch-all.
+- **Fail-safe:** a row that can't be read (unknown action, bad operator, HIGH without an approver…) makes
+  that action HIGH; it never silently lets calls through. If the page itself can't be read, every action is HIGH.
+- The parser is deterministic and has no AI in it ([src/policy/parser.ts](src/policy/parser.ts)).
+  The policy is cached for 10 seconds, so edits take effect almost at once.
+
+### 3. Human approval in Jira
+A HIGH call creates a work item in the **AGENTGATE** Jira space. The item names the approver role, the agent,
+the platform, the agent's stated reason and the matched rule.
+
+- **The request is stored on the app side** (Forge SQL), not taken from the ticket. Editing the ticket's
+  description can't change what runs.
+- **Approved:** a Jira trigger runs the stored action and comments the result on the item.
+- **Rejected:** nothing runs. The approver's latest comment is recorded as the reason.
+- **Runs at most once.** The trigger first "claims" the request with a single conditional update
+  (`… SET status='processing' WHERE jira_key=? AND status='pending'`) and only continues if it changed
+  exactly one row. Duplicate trigger deliveries, or moving the item back and approving it again, do nothing.
+
+### 4. Tamper-evident ledger and auditor
+Each record stores the hash of the record before it:
+
+```
+hash = SHA-256( prev_hash + canonical JSON of the record )      (first record: prev_hash = "GENESIS")
+```
+
+Changing any old record changes its hash and breaks every link after it. `verify_ledger` walks the chain
+and names the first broken record ([src/ledger/hash.ts](src/ledger/hash.ts)).
+
+Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spend requests?"** and it uses:
+- `query_ledger`: search by action, decision or text (a vendor name, a Jira key). Each record has an ID such as `#3`, and the agent cites those IDs.
+- `verify_ledger`: checks the whole chain.
+- `tamper_ledger` (**development only**): edits a record in the database without fixing its hash, so the
+  demo can show verification catching it, and can restore it afterwards. It refuses to run outside the
+  development environment.
+
+### Admin page
+**Jira → Apps → AgentGate** has three tabs:
+- **Runs:** the ledger, newest first, with the verification result. Records at or after a broken link are marked *untrusted*.
+- **Pending approvals:** items waiting in Jira, linked to the work items.
+- **Policy:** the rules as the app actually parsed them, plus any rows it could not read.
+
+---
+
+## Setup
+
+You need an Atlassian Cloud site with Jira, Confluence and Rovo, Node.js 22 or 24, and the
+[Forge CLI](https://developer.atlassian.com/platform/forge/getting-started/).
+
+```bash
+npm install
+forge register          # only if you are deploying your own copy: gives it a new app id
+forge deploy
+forge install -p Jira           # install into Jira FIRST
+forge install -p Confluence     # then Confluence (it joins the same installation)
+```
+
+The app declares Jira as required and Confluence as optional (`app.compatibility`), so both products share
+**one installation**: one database, one set of triggers and one MCP switch. Install Jira first.
+
+**Then, once per site:**
+
+1. **Create the approvals space in Jira** with the key **`AGENTGATE`** (any template).
+   In *Space settings → Work types → Workflow*, add two statuses, **Approved** and **Rejected**, both with
+   "Allow transitions from any status". (*Declined* also counts as a rejection.)
+2. **Allow MCP clients** (optional, for Claude/Cursor): admin.atlassian.com → your site →
+   *Site settings → Connected apps* → AgentGate → *View app details* → TOOLS →
+   turn on **Expose tools to MCP-compatible apps**.
+3. **Connect an MCP client** to `https://mcp.atlassian.com/forge/<your-app-id>`.
+   In a development install the tool names end with the environment, e.g. `…_development`.
+4. The **AgentGate Policy** page is created automatically in your first global Confluence space the first
+   time an action runs. Edit its table to change the rules.
+
+**Try it** in Rovo chat by picking the *AgentGate* agent:
+- "Onboard Acme Cloud as a cloud hosting vendor in India, internal data access": LOW, runs now.
+- "Approve a spend of 240000 INR for Acme Cloud for the annual plan": HIGH, creates `AGENTGATE-1` and does not run yet.
+- Move `AGENTGATE-1` to **Approved**: it runs and comments the result.
+- "Is the audit trail intact?": the agent verifies the chain and cites record IDs.
+
+---
+
+## Permissions (least privilege)
+
+| Scope | Why the app needs it |
+|---|---|
+| `read:page:confluence` | Read the policy page and find existing vendor pages |
+| `write:page:confluence` | Create the sample policy page; publish vendor summary pages |
+| `read:space:confluence` | Find a space to hold the policy page |
+| `read:jira-work` | Read approval items, their comments and the space's work types |
+| `write:jira-work` | Create approval items and comment the result on them |
+| `read:jira-user` | Show the approver's display name in the ledger |
+
+No external network access (egress), no secrets and no third-party services. Everything runs on and is
+stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app as eligible for
+**Runs on Atlassian**.
+
+---
+
+## Development
+
+```bash
+npm test          # 59 unit tests (vitest): parser, matcher, gate, approvals, ledger, auditor, UI data
+npm run typecheck
+npm run lint      # forge lint
+```
+
+The logic is written as plain functions with their dependencies passed in, so the tests run without Forge.
+Each module is small:
+
+```
+src/
+  governed.ts          the gate: validate → decide → run / ask / deny → record
+  index.ts             Forge entry points (thin wrappers)
+  caller.ts            who is calling (Rovo agent or self-reported MCP client)
+  policy/              table extraction, parser, matcher, loading from Confluence
+  actions/             input rules and the four actions
+  approvals/           Jira items, the idempotent claim, the status-change trigger
+  ledger/              hash chain, storage, auditor helpers
+  ui/ + frontend/      admin page backend and UI Kit page
+  db/schema.ts         Forge SQL tables (migrations)
+docs/day1-findings.md  platform checks and design decisions, with evidence
+```
+
+---
+
+## Known limits (honest list)
+
+- **One Rovo agent, two roles.** Forge rejected a second `rovo:agent` in this app ("Agent not allowed"), so
+  the same agent does onboarding and auditing.
+- **Tamper-evident, not tamper-proof.** Someone with full database access could rewrite the *whole* chain
+  from the edit onwards. Anchoring the latest hash outside the database is on the roadmap.
+- **MCP agent names are self-reported.** The ledger labels them that way.
+- **Single site.** Multi-product (`app.compatibility`) apps are a Forge preview feature, limited to one site.
+- The policy must be the **first table** on the policy page.
+
+## Roadmap (not built)
+
+Agent discovery, ROI reporting, alerts, multiple approval workflows, pricing, SSO, Marketplace listing,
+Teamwork Graph writes, and anchoring ledger hashes externally.
+
+---
+
+Built for Codegeist 2026 with Atlassian Forge. All data in the demo is fictional.
