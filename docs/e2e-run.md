@@ -40,7 +40,7 @@ Run from Claude Code through the app's MCP connector (development tools, names e
 | 20 | Comment on AGENTGATE-6, then Rejected | Not run, reason in the Jira comment | Rejected #16; the app's comment quoted the reason |
 | 21 | verify_ledger over MCP | Intact | "all 16 records verified" |
 
-Found in step 20: an approver comment ending in a full stop produced "done.. Ledger record". Fixed in 6.7.0
+Found in step 20: an approver comment ending in a full stop produced "done.. Ledger record". Fixed in development 6.7.0
 (the Jira comment drops the trailing full stop; the ledger keeps the comment exactly as written), with a test.
 
 ## Not covered here
