@@ -24,7 +24,8 @@ export interface LedgerEntry {
   action: string;
   input: string;
   matched_rule: string;
-  decision: 'allowed' | 'pending_approval' | 'denied' | 'failed';
+  // approved / rejected are written later, by the Jira trigger, when a human decides.
+  decision: 'allowed' | 'pending_approval' | 'approved' | 'rejected' | 'denied' | 'failed';
   approver: string;
   outcome: string;
   jira_key: string;
@@ -33,6 +34,7 @@ export interface LedgerEntry {
 export interface ApprovalRequest {
   action: ActionName;
   input: ActionInput;
+  inputJson: string; // same text as the ledger's input field, so later records match exactly
   caller: Caller;
   decision: Decision;
   reason: string;
@@ -98,7 +100,7 @@ export async function governedExecute(
   if (decision.risk === 'HIGH') {
     const approver = decision.approver ?? FAILSAFE_APPROVER;
     try {
-      const { jiraKey } = await deps.createApproval({ action, input, caller, decision, reason });
+      const { jiraKey } = await deps.createApproval({ action, input, inputJson, caller, decision, reason });
       const { seq } = await deps.appendLedger({
         ...base, ...ruleFields, decision: 'pending_approval', approver, outcome: 'waiting for approval', jira_key: jiraKey,
       });

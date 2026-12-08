@@ -56,6 +56,24 @@ const migrations = migrationRunner
        prev_hash VARCHAR(64) NOT NULL,
        hash VARCHAR(64) NOT NULL
      )`
+  )
+  .enqueue(
+    // One row per HIGH call waiting in Jira. The input to run is stored here, server-side,
+    // so nothing edited into the Jira ticket can change what gets executed.
+    'v005_create_pending_actions',
+    `CREATE TABLE IF NOT EXISTS pending_actions (
+       jira_key VARCHAR(30) PRIMARY KEY,
+       action VARCHAR(50) NOT NULL,
+       input_json TEXT NOT NULL,
+       ledger_input TEXT NOT NULL,
+       caller_json TEXT NOT NULL,
+       matched_rule TEXT NOT NULL,
+       approver_role VARCHAR(100) NOT NULL,
+       status VARCHAR(20) NOT NULL,
+       result TEXT,
+       created_at VARCHAR(40) NOT NULL,
+       finished_at VARCHAR(40)
+     )`
   );
 
 let migrated = false;

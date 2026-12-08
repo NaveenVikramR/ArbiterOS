@@ -2,7 +2,9 @@
 
 import { ActionName } from './actions/definitions';
 import { executeAction, formatInr } from './actions/executors';
-import { createApproval } from './approvals/jira';
+import { handleStatusChange, statusChangeFromEvent } from './approvals/flow';
+import { addComment, createApproval, displayName, latestComment } from './approvals/jira';
+import { claim, finish } from './approvals/pending';
 import { callerFromForge } from './caller';
 import { governedExecute, GovernedDeps, GovernedResult } from './governed';
 import { appendLedger } from './ledger/store';
@@ -42,3 +44,11 @@ export const createVendor = handler('create_vendor');
 export const approveSpend = handler('approve_spend');
 export const grantSystemAccess = handler('grant_system_access');
 export const publishVendorPage = handler('publish_vendor_page');
+
+// Jira trigger: an approval work item changed. Only status moves to Approved / Rejected do anything.
+export async function onIssueUpdated(event: any) {
+  const outcome = await handleStatusChange(statusChangeFromEvent(event), {
+    claim, finish, execute: executeAction, appendLedger, addComment, latestComment, displayName,
+  });
+  console.log('approval trigger', event?.issue?.key, JSON.stringify(outcome));
+}

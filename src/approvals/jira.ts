@@ -1,9 +1,107 @@
-// Creates the Jira approval work item for a HIGH call.
-// Built next (Dec 11-12): AGENTGATE project item, stored pending payload, trigger on Approved/Rejected.
-// Until then a HIGH call is recorded honestly as failed, and nothing runs.
+// Jira side of approvals: create the approval work item, comment on it, read the approver's comment.
+// The app calls Jira as itself (asApp).
 
+import api, { route } from '@forge/api';
+import { formatInr } from '../actions/executors';
 import { ApprovalRequest } from '../governed';
+import { FAILSAFE_APPROVER } from '../policy/matcher';
+import { APPROVAL_PROJECT_KEY } from './flow';
+import { savePending } from './pending';
 
-export async function createApproval(_request: ApprovalRequest): Promise<{ jiraKey: string }> {
-  throw new Error('the Jira approval flow is not built yet');
+async function jira(path: ReturnType<typeof route>, method = 'GET', body?: unknown) {
+  const response = await api.asApp().requestJira(path, {
+    method,
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`Jira ${method} failed: ${response.status} ${(await response.text()).slice(0, 200)}`);
+  return response.status === 204 ? null : response.json();
+}
+
+// --- Atlassian Document Format (Jira's rich text) helpers ---
+const text = (value: string, bold = false) => ({ type: 'text', text: value, ...(bold ? { marks: [{ type: 'strong' }] } : {}) });
+const paragraph = (...content: object[]) => ({ type: 'paragraph', content });
+const line = (label: string, value: string) => ({ type: 'listItem', content: [paragraph(text(`${label}: `, true), text(value || '-'))] });
+const doc = (...content: object[]) => ({ type: 'doc', version: 1, content });
+
+function adfToText(node: any): string {
+  if (!node) return '';
+  if (node.type === 'text') return node.text ?? '';
+  return (node.content ?? []).map(adfToText).join(node.type === 'paragraph' ? '' : ' ').trim();
+}
+
+/** "approve_spend ₹2,40,000 for Acme Cloud" */
+export function describeRequest(action: string, input: Record<string, unknown>): string {
+  switch (action) {
+    case 'approve_spend':
+      return `approve_spend ${formatInr(Number(input.amount_inr))} for ${input.vendor}`;
+    case 'grant_system_access':
+      return `grant_system_access ${input.access_level} on ${input.system} for ${input.vendor}`;
+    case 'create_vendor':
+      return `create_vendor ${input.name} (data access: ${input.data_access_level})`;
+    default:
+      return `${action} for ${input.vendor ?? input.name ?? ''}`.trim();
+  }
+}
+
+async function firstIssueTypeId(projectKey: string): Promise<string> {
+  const data = await jira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`);
+  const types: any[] = data?.issueTypes ?? data?.values ?? [];
+  const usable = types.find((t) => !t.subtask);
+  if (!usable) throw new Error(`project ${projectKey} not found or has no issue types (see README setup)`);
+  return usable.id;
+}
+
+export async function createApproval(request: ApprovalRequest): Promise<{ jiraKey: string }> {
+  const approverRole = request.decision.approver ?? FAILSAFE_APPROVER;
+  const inputLines = Object.entries(request.input).map(([key, value]) =>
+    line(key, key === 'amount_inr' ? `${formatInr(Number(value))} (${value})` : String(value))
+  );
+
+  const issue = await jira(route`/rest/api/3/issue`, 'POST', {
+    fields: {
+      project: { key: APPROVAL_PROJECT_KEY },
+      issuetype: { id: await firstIssueTypeId(APPROVAL_PROJECT_KEY) },
+      summary: `Approval needed: ${describeRequest(request.action, request.input)}`.slice(0, 250),
+      labels: ['agentgate', `approver-${approverRole}`.replace(/[^a-zA-Z0-9_-]/g, '-')],
+      description: doc(
+        paragraph(text('An AI agent asked to do something the policy marks as HIGH risk. Nothing has run yet.')),
+        paragraph(text('Move this item to Approved to run it, or to Rejected (add a comment with the reason) to stop it.')),
+        { type: 'bulletList', content: [
+          line('Approver role', approverRole),
+          line('Agent', request.caller.agent),
+          line('Platform', request.caller.platform === 'rovo' ? 'Rovo' : 'External MCP client'),
+          line('Requested for user', request.caller.user),
+          line('Agent\'s stated reason', request.reason),
+          line('Matched policy rule', request.decision.matchedRule),
+        ] },
+        paragraph(text('Inputs (stored by AgentGate; editing this ticket does not change what runs):', true)),
+        { type: 'bulletList', content: inputLines }
+      ),
+    },
+  });
+
+  await savePending(issue.key, request, approverRole);
+  return { jiraKey: issue.key };
+}
+
+export async function addComment(issueKey: string, message: string): Promise<void> {
+  await jira(route`/rest/api/3/issue/${issueKey}/comment`, 'POST', { body: doc(paragraph(text(message))) });
+}
+
+/** The newest comment written by the given person, as plain text. */
+export async function latestComment(issueKey: string, byAccountId: string): Promise<string | null> {
+  const data = await jira(route`/rest/api/3/issue/${issueKey}/comment?orderBy=-created&maxResults=50`);
+  const comment = (data?.comments ?? []).find((c: any) => c.author?.accountId === byAccountId);
+  const plain = comment ? adfToText(comment.body) : '';
+  return plain || null;
+}
+
+export async function displayName(accountId: string): Promise<string> {
+  try {
+    const user = await jira(route`/rest/api/3/user?accountId=${accountId}`);
+    return user?.displayName ?? accountId;
+  } catch {
+    return accountId; // a name is nice to have; never fail the approval over it
+  }
 }

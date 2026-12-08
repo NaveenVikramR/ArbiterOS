@@ -175,6 +175,15 @@ modules:
           required: false
           description: Name of the AI agent or client making this call, e.g. Claude
 
+  trigger:
+    - key: approval-status-changed
+      function: approval-trigger-fn
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+        expression: event.issue.fields?.project?.key == 'AGENTGATE'
+
   sql:
     - key: main
       engine: mysql
@@ -188,6 +197,8 @@ modules:
       handler: index.grantSystemAccess
     - key: publish-vendor-page-fn
       handler: index.publishVendorPage
+    - key: approval-trigger-fn
+      handler: index.onIssueUpdated
 
 app:
   id: ari:cloud:ecosystem::app/e1c14e79-fc7a-4495-9a30-2ecf7d81f0e6
@@ -212,4 +223,6 @@ permissions:
     - read:page:confluence # read the policy page and find vendor pages
     - write:page:confluence # create the sample policy page and publish vendor pages
     - read:space:confluence # find a space to hold the policy page
-    - read:jira-work # read approval work items (and required: a Jira-required app with a rovo:agent must have a Jira scope, else deploy fails "Agent not allowed")
+    - read:jira-work # read approval work items, their comments and the project's issue types
+    - write:jira-work # create approval work items and comment the result on them
+    - read:jira-user # show the approver's display name in the ledger
