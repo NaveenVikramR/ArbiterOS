@@ -43,7 +43,7 @@ Run from Claude Code through the app's MCP connector (development tools, names e
 Found in step 20: an approver comment ending in a full stop produced "done.. Ledger record". Fixed in development 6.7.0 and production 2.2.0
 (the Jira comment drops the trailing full stop; the ledger keeps the comment exactly as written), with a test.
 
-## Anchors (2026-12-09, development 6.8.0 to 6.10.0)
+## Anchors (2026-12-09, development 6.8.0 to 6.10.0; deployed to production 2.3.0)
 Ledger anchors were added after the main run: the latest hash is copied hourly to the Confluence page
 *ArbiterOS Ledger Anchors*, and verification checks the anchors as well as the chain.
 
