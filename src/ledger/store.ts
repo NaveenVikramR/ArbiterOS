@@ -3,7 +3,7 @@
 import { sql } from '@forge/sql';
 import { ensureSchema } from '../db/schema';
 import { LedgerEntry } from '../governed';
-import { buildRecord, LedgerRecord, verifyChain, VerifyResult } from './hash';
+import { buildRecord, LedgerRecord, rechain } from './hash';
 
 interface LedgerRow extends Omit<LedgerRecord, 'user'> {
   user_id: string;
@@ -52,19 +52,24 @@ export async function readLedger(): Promise<LedgerRecord[]> {
   return result.rows.map(toRecord);
 }
 
-export async function verifyLedger(): Promise<VerifyResult> {
-  return verifyChain(await readLedger());
-}
-
 /**
- * DEV-ONLY demo: rewrites one record's outcome in place WITHOUT recomputing its hash.
+ * DEV-ONLY demo: changes one record's outcome directly in the database.
+ * - recomputeHashes = false: the hash is NOT updated, so the hash chain catches it.
+ * - recomputeHashes = true: every hash from that record on is recomputed, like an attacker with full
+ *   database access. The chain then looks fine; only the anchors catch it.
  * The caller (index.ts) checks the environment first.
  */
-export async function setOutcomeUnsafe(seq: number, change: (outcome: string) => string): Promise<string | null> {
-  await ensureSchema();
-  const result = await sql.prepare<LedgerRow>('SELECT * FROM ledger WHERE seq = ?').bindParams(seq).execute();
-  if (!result.rows[0]) return null;
-  const outcome = change(result.rows[0].outcome);
-  await sql.prepare('UPDATE ledger SET outcome = ? WHERE seq = ?').bindParams(outcome, seq).execute();
-  return outcome;
+export async function tamperUnsafe(
+  seq: number, change: (outcome: string) => string, recomputeHashes: boolean
+): Promise<string | null> {
+  const records = await readLedger();
+  const target = records.find((r) => r.seq === seq);
+  if (!target) return null;
+  const edited = records.map((r) => (r.seq === seq ? { ...r, outcome: change(r.outcome) } : r));
+  const rowsToWrite = recomputeHashes ? rechain(edited, seq) : edited.filter((r) => r.seq === seq);
+  for (const r of rowsToWrite) {
+    await sql.prepare('UPDATE ledger SET outcome = ?, prev_hash = ?, hash = ? WHERE seq = ?')
+      .bindParams(r.outcome, r.prev_hash, r.hash, r.seq).execute();
+  }
+  return change(target.outcome);
 }

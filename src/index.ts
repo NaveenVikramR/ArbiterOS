@@ -7,9 +7,10 @@ import { addComment, createApproval, displayName, latestComment } from './approv
 import { claim, finish } from './approvals/pending';
 import { callerFromForge } from './caller';
 import { governedExecute, GovernedDeps, GovernedResult } from './governed';
-import { getAppContext } from '@forge/api';
-import { describeVerify, filterRecords, restoredOutcome, tamperAllowed, tamperedOutcome, toAuditView } from './ledger/audit';
-import { appendLedger, readLedger, setOutcomeUnsafe, verifyLedger } from './ledger/store';
+import { filterRecords, toAuditView } from './ledger/audit';
+import { anchorNow, verifyAll } from './ledger/anchorPage';
+import { appendLedger, readLedger } from './ledger/store';
+import { runTamper } from './ledger/tamper';
 import { loadPolicy } from './policy/source';
 
 // Backend for the admin page (src/frontend/index.tsx).
@@ -63,29 +64,26 @@ export async function queryLedger(payload: any) {
   };
 }
 
+// Checks the hash chain AND the anchors written to Confluence.
 export async function verifyLedgerAction() {
-  const result = await verifyLedger();
-  return { ...result, message: describeVerify(result) };
+  const { level, ok, count, brokenAt, message } = await verifyAll();
+  return { level, ok, count, brokenAt, message };
 }
 
-// DEV-ONLY: lets the demo show that verify_ledger catches an edited record.
-export async function tamperLedger(payload: any) {
-  const environment = getAppContext().environmentType;
-  if (!tamperAllowed(environment)) {
-    return { status: 'refused', message: `Tampering is only available in the development environment (this is ${environment}).` };
+// Scheduled trigger (hourly): copy the latest ledger hash to the anchors page, if there is anything new.
+export async function anchorLedgerScheduled() {
+  try {
+    const result = await anchorNow();
+    console.log('anchor', result.status, result.seq ?? '');
+  } catch (error) {
+    // No retry: the next hourly run tries again.
+    console.log('anchor failed', String((error as Error)?.message ?? error).slice(0, 200));
   }
-  const seq = Number(payload?.record_number);
-  if (!Number.isInteger(seq) || seq < 1) return { status: 'failed', message: 'record_number must be a whole number such as 3.' };
-  const restore = String(payload?.mode ?? '').toLowerCase() === 'restore';
-  const outcome = await setOutcomeUnsafe(seq, restore ? restoredOutcome : tamperedOutcome);
-  if (outcome === null) return { status: 'failed', message: `There is no record #${payload?.record_number}.` };
-  return {
-    status: restore ? 'restored' : 'tampered',
-    message: restore
-      ? `Record #${seq} restored to its original outcome. Run verify_ledger to confirm the chain is intact again.`
-      : `Record #${seq} was edited directly in the database (hash NOT updated). Run verify_ledger to see it caught.`,
-    outcome,
-  };
+}
+
+// DEV-ONLY: lets the demo show that verification catches tampering (see ledger/tamper.ts).
+export async function tamperLedger(payload: any) {
+  return runTamper(payload?.record_number, payload?.mode);
 }
 
 // Jira trigger: an approval work item changed. Only status moves to Approved / Rejected do anything.

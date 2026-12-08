@@ -17,8 +17,11 @@ function cellText(html: string): string {
   return decoded.replace(/\s+/g, ' ').trim();
 }
 
-/** Returns the rows of the first table, without its header row. */
-export function extractTableRows(storageHtml: string): string[][] {
+/**
+ * Returns the rows of the first table, without its header row. The header is recognised by its first
+ * cell: "Action" on the policy page, "Anchored at" on the ledger anchors page.
+ */
+export function extractTableRows(storageHtml: string, headerFirstCell = 'action'): string[][] {
   const table = /<table[\s\S]*?<\/table>/i.exec(storageHtml);
   if (!table) return [];
 
@@ -28,7 +31,7 @@ export function extractTableRows(storageHtml: string): string[][] {
     rows.push(cells);
   }
 
-  // Drop the header row: the one whose first cell says "Action".
-  if (rows.length > 0 && rows[0][0]?.toLowerCase() === 'action') rows.shift();
+  // Drop the header row.
+  if (rows.length > 0 && rows[0][0]?.toLowerCase() === headerFirstCell.toLowerCase()) rows.shift();
   return rows;
 }

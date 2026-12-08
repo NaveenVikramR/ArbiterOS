@@ -1,9 +1,10 @@
 // Admin page (UI Kit). Three tabs: Runs (the ledger), Pending approvals, Policy.
 // It only displays data; every change still goes through the agent, Jira or the policy page.
+// The one exception is "Anchor now", which adds the latest ledger hash to the anchors page.
 
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, DynamicTable, Link, Lozenge, SectionMessage, Stack, Tab, TabList, TabPanel, Tabs, Text,
+  Box, Button, DynamicTable, Inline, Link, Lozenge, SectionMessage, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield,
   useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -31,17 +32,63 @@ function useResolver<T>(name: string) {
 
 const cell = (key: string, content: React.ReactNode | string) => ({ key, content });
 
+const VERIFY_LOOK: Record<string, { appearance: 'success' | 'warning' | 'error'; title: string }> = {
+  intact: { appearance: 'success', title: 'Audit trail intact' },
+  warning: { appearance: 'warning', title: 'Audit trail: anchors not checked' },
+  broken: { appearance: 'error', title: 'Audit trail broken' },
+};
+
+/** Development only: edit a record on purpose, to show that verification catches it. */
+function DemoTools({ onDone }: { onDone: () => void }) {
+  const [record, setRecord] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const run = (mode: 'tamper' | 'rewrite' | 'restore') => {
+    setMessage('Working…');
+    invoke<any>('tamperRecord', { record, mode })
+      .then((result: any) => { setMessage(result.message); onDone(); })
+      .catch((e) => setMessage(`Failed: ${String(e?.message ?? e)}`));
+  };
+  return (
+    <SectionMessage appearance="information" title="Demo tools (development only)">
+      <Stack space="space.100">
+        <Text>These edit the ledger database on purpose, so you can see verification catch it. They are refused outside development.</Text>
+        <Inline space="space.100" alignBlock="center">
+          <Textfield name="record" placeholder="Record number" width={140} value={record} onChange={(e: any) => setRecord(e.target.value)} />
+          <Button onClick={() => run('tamper')}>Edit without fixing hash</Button>
+          <Button onClick={() => run('rewrite')}>Simulate full rewrite</Button>
+          <Button onClick={() => run('restore')}>Restore</Button>
+        </Inline>
+        {message && <Text>{message}</Text>}
+      </Stack>
+    </SectionMessage>
+  );
+}
+
 function RunsTab() {
   const { data, error, reload } = useResolver<any>('getRuns');
+  const [anchorMessage, setAnchorMessage] = useState<string | null>(null);
+  const anchor = () => {
+    setAnchorMessage('Anchoring…');
+    invoke<any>('anchorNow')
+      .then((result: any) => { setAnchorMessage(result.message); reload(); })
+      .catch((e) => setAnchorMessage(`Anchoring failed: ${String(e?.message ?? e)}`));
+  };
   if (error) return <SectionMessage appearance="error" title="Could not load the ledger"><Text>{error}</Text></SectionMessage>;
+  const look = data ? VERIFY_LOOK[data.level] ?? VERIFY_LOOK.broken : null;
   return (
     <Stack space="space.200">
-      {data && (
-        <SectionMessage appearance={data.intact ? 'success' : 'error'} title={data.intact ? 'Audit trail intact' : 'Audit trail broken'}>
+      {data && look && (
+        <SectionMessage appearance={look.appearance} title={look.title}>
           <Text>{data.message}</Text>
         </SectionMessage>
       )}
-      <Box><Button onClick={reload}>Refresh and re-verify</Button></Box>
+      <Inline space="space.100" alignBlock="center">
+        <Button onClick={reload}>Refresh and re-verify</Button>
+        <Button onClick={anchor}>Anchor now</Button>
+        {data?.anchorsUrl && <Link href={data.anchorsUrl} openNewTab>Open the anchors page</Link>}
+      </Inline>
+      {anchorMessage && <Text>{anchorMessage}</Text>}
+      {data?.devTools && <DemoTools onDone={() => { setAnchorMessage(null); reload(); }} />}
       <DynamicTable
         isLoading={!data}
         emptyView={<Text>No agent actions yet.</Text>}

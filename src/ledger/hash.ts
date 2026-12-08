@@ -54,6 +54,24 @@ export function buildRecord(entry: Omit<LedgerFields, 'seq' | 'prev_hash'>, prev
   return { ...fields, hash: computeHash(fields) };
 }
 
+/**
+ * Recomputes prev_hash and hash for every record from `fromSeq` to the end, keeping their contents.
+ * Used only by the dev-only "rewrite" demo, to act like an attacker with full database access
+ * (and by "restore", which recomputes the original hashes once the original content is back).
+ */
+export function rechain(records: LedgerRecord[], fromSeq: number): LedgerRecord[] {
+  const out: LedgerRecord[] = [];
+  let prev = fromSeq > 1 ? records[fromSeq - 2]?.hash ?? GENESIS_HASH : GENESIS_HASH;
+  for (const record of records.filter((r) => r.seq >= fromSeq)) {
+    const { hash: _old, ...rest } = record;
+    const fields: LedgerFields = { ...rest, prev_hash: prev };
+    const hash = computeHash(fields);
+    out.push({ ...fields, hash });
+    prev = hash;
+  }
+  return out;
+}
+
 export type VerifyResult =
   | { ok: true; count: number }
   | { ok: false; count: number; brokenAt: number; reason: string };

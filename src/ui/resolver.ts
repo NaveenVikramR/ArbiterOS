@@ -1,15 +1,24 @@
 // Backend for the admin page. The page calls these by name with invoke() from @forge/bridge.
-// All three are read-only.
+// All are read-only except anchorNow, which only adds a row to the anchors page (never changes the ledger),
+// and the dev-only demo tools, which ledger/tamper.ts refuses outside the development environment.
 
 import Resolver from '@forge/resolver';
 import { listPending } from '../approvals/pending';
-import { readLedger, verifyLedger } from '../ledger/store';
+import { anchorNow, verifyAll } from '../ledger/anchorPage';
+import { devToolsEnabled, runTamper } from '../ledger/tamper';
 import { loadPolicyWithPage } from '../policy/source';
 import { policyView, runsView } from './data';
 
 const resolver = new Resolver();
 
-resolver.define('getRuns', async () => runsView(await readLedger(), await verifyLedger()));
+resolver.define('getRuns', async () => {
+  const verify = await verifyAll(); // also returns the records it checked, so the table shows the same rows
+  return { ...runsView(verify.records, verify), devTools: devToolsEnabled() };
+});
+
+resolver.define('anchorNow', async () => anchorNow());
+
+resolver.define('tamperRecord', async ({ payload }) => runTamper(payload?.record, payload?.mode));
 
 resolver.define('getPending', async () => ({ pending: await listPending() }));
 

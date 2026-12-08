@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildRecord, LedgerRecord } from '../src/ledger/hash';
 import { parsePolicy } from '../src/policy/parser';
+import { combineVerify } from '../src/ledger/anchor';
 import { policyView, runsView } from '../src/ui/data';
 
 function records(n: number): LedgerRecord[] {
@@ -16,21 +17,21 @@ function records(n: number): LedgerRecord[] {
 
 describe('runsView', () => {
   it('lists newest first and trusts every record when the chain is intact', () => {
-    const view = runsView(records(3), { ok: true, count: 3 });
-    expect(view.intact).toBe(true);
+    const view = runsView(records(3), combineVerify({ ok: true, count: 3 }, { status: 'none' }));
+    expect(view.level).toBe('intact');
     expect(view.runs.map((r) => r.record)).toEqual(['#3', '#2', '#1']);
     expect(view.runs.every((r) => r.trusted)).toBe(true);
   });
 
   it('marks the broken record and everything after it as untrusted', () => {
-    const view = runsView(records(4), { ok: false, count: 4, brokenAt: 3, reason: 'changed' });
-    expect(view.intact).toBe(false);
+    const view = runsView(records(4), combineVerify({ ok: false, count: 4, brokenAt: 3, reason: 'changed' }, { status: 'none' }));
+    expect(view.level).toBe('broken');
     expect(view.message).toContain('BROKEN at record #3');
     expect(view.runs.map((r) => [r.record, r.trusted])).toEqual([['#4', false], ['#3', false], ['#2', true], ['#1', true]]);
   });
 
   it('shows at most 50 runs but reports the true total', () => {
-    const view = runsView(records(55), { ok: true, count: 55 });
+    const view = runsView(records(55), combineVerify({ ok: true, count: 55 }, { status: 'none' }));
     expect(view.runs).toHaveLength(50);
     expect(view.total).toBe(55);
   });

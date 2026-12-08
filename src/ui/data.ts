@@ -1,18 +1,23 @@
 // Shapes backend data for the three tabs of the admin page. Pure functions, so they are tested
 // without Forge. resolver.ts fetches the data and calls these.
 
-import { describeVerify, toAuditView } from '../ledger/audit';
-import { LedgerRecord, VerifyResult } from '../ledger/hash';
+import { toAuditView } from '../ledger/audit';
+import { FullVerify } from '../ledger/anchor';
+import { LedgerRecord } from '../ledger/hash';
 import { Policy } from '../policy/parser';
 
 export const RUNS_SHOWN = 50;
 
-/** Runs tab: newest records first, each marked untrusted if it sits at or after a broken link. */
-export function runsView(records: LedgerRecord[], verify: VerifyResult) {
-  const brokenAt = verify.ok ? null : verify.brokenAt;
+/**
+ * Runs tab: newest records first, each marked untrusted if it sits at or after the first record that can
+ * no longer be trusted (a broken hash link, or a record that no longer matches its anchor).
+ */
+export function runsView(records: LedgerRecord[], verify: Pick<FullVerify, 'level' | 'message' | 'brokenAt'> & { anchorsUrl?: string | null }) {
+  const { brokenAt } = verify;
   return {
-    intact: verify.ok,
-    message: describeVerify(verify),
+    level: verify.level,
+    message: verify.message,
+    anchorsUrl: verify.anchorsUrl ?? null,
     total: records.length,
     runs: [...records]
       .sort((a, b) => b.seq - a.seq)
