@@ -28,8 +28,20 @@ Also confirmed: approval items are now created as the Task work type (AGENTGATE-
 - The sample policy has a BLOCK row (`grant_system_access | access_level = write`), so a fresh install shows
   all three outcomes. The demo site's page already has it from step 9.
 
+## MCP run (later the same day, app 6.6.0, named ArbiterOS)
+Run from Claude Code through the app's MCP connector (development tools, names ending `_development`).
+
+| # | What was done | Expected | Result |
+|---|---|---|---|
+| 16 | Connector tool list | 4 governed actions + query and verify; no tamper | Exactly those 6 tools |
+| 17 | ₹30,000 spend for Acme Cloud over MCP | LOW, runs | Done by row 2, #14 |
+| 18 | ₹3,00,000 spend for Nimbus Analytics over MCP | HIGH, nothing runs | Pending, AGENTGATE-6, #15 |
+| 19 | Ledger records for those calls | Platform MCP, agent self-reported | `platform: mcp`, `agent: Claude (self-reported)` on #14 and #15 |
+| 20 | Comment on AGENTGATE-6, then Rejected | Not run, reason in the Jira comment | Rejected #16; the app's comment quoted the reason |
+| 21 | verify_ledger over MCP | Intact | "all 16 records verified" |
+
+Found in step 20: an approver comment ending in a full stop produced "done.. Ledger record". Fixed in 6.7.0
+(the Jira comment drops the trailing full stop; the ledger keeps the comment exactly as written), with a test.
+
 ## Not covered here
-- MCP path (Claude). Verified on day 1 with `ping`; the governed tools over MCP still need a run from the
-  claude.ai Chat tab.
-- Rejection comment text from 6.5.0: unit-tested, not yet seen live.
 - AGENTGATE-3 (Payroll admin) is left pending on purpose for the demo.

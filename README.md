@@ -176,7 +176,7 @@ stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app
 ## Development
 
 ```bash
-npm test          # 59 unit tests (vitest): parser, matcher, gate, approvals, ledger, auditor, UI data
+npm test          # 60 unit tests (vitest): parser, matcher, gate, approvals, ledger, auditor, UI data
 npm run typecheck
 npm run lint      # forge lint
 ```

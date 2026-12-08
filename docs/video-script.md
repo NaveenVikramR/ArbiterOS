@@ -4,7 +4,7 @@
 
 ## Before you record (checklist)
 
-- [ ] MCP check passed from the claude.ai Chat tab (otherwise cut scene 5).
+- [x] MCP check passed (Dec 8, see docs/e2e-run.md). Reconnect the connector before recording so it shows the current tool list.
 - [ ] Browser at 100% zoom, one window, notifications off. Close other tabs.
 - [ ] Use a **new** fake vendor for the "create" shot. Acme Cloud and Nimbus Analytics already exist, and
       creating a duplicate fails. Suggested: *Zephyr Print Services* (fictional).

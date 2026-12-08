@@ -93,11 +93,13 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
 
   if (rejected) {
     const comment = await deps.latestComment(change.issueKey, change.actorAccountId);
-    const outcome = `rejected, not executed. Reason: ${comment ?? 'no comment given'}`;
+    const reason = comment ?? 'no comment given';
+    const outcome = `rejected, not executed. Reason: ${reason}`; // the ledger keeps the comment exactly as written
     const { seq } = await deps.appendLedger({ ...base, decision: 'rejected', outcome });
     await deps.finish(request.jiraKey, 'rejected', outcome);
+    // Drop the approver's own final full stop so the Jira comment doesn't read "done.. Ledger record".
     await deps.addComment(change.issueKey,
-      `ArbiterOS: rejected by ${approverName}. The action was not executed. Reason: ${comment ?? 'no comment given'}. Ledger record #${seq}.`);
+      `ArbiterOS: rejected by ${approverName}. The action was not executed. Reason: ${reason.replace(/[.\s]+$/, '')}. Ledger record #${seq}.`);
     return { handled: true, decision: 'rejected', ledgerRecord: seq };
   }
 

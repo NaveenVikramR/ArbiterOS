@@ -38,7 +38,7 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Forge SQL** for the ledger and pending approvals; **Jira trigger** (`avi:jira:updated:issue`) for decisions;
   **UI Kit** for the admin page.
 - **TypeScript** in small modules: policy parser, matcher, gate, approvals, ledger. The logic takes its
-  dependencies as parameters, so 59 unit tests run without Forge.
+  dependencies as parameters, so 60 unit tests run without Forge.
 - No AI in the decision path: the policy parser is deterministic, and SHA-256 comes from Node's `crypto`.
   The app makes no external calls and qualifies for **Runs on Atlassian**.
 
@@ -57,8 +57,7 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
   auditing.
 
 ## Accomplishments that we're proud of
-<!-- TODO: after the MCP check passes, change "a Rovo request" to "a Rovo or MCP request". -->
-- The whole loop works live: a Rovo request, the policy decision, a Jira approval, the action running
+- The whole loop works live: a Rovo or MCP request, the policy decision, a Jira approval, the action running
   exactly once, a Confluence page, and a ledger the agent can audit.
 - The agent never says an action ran when it is pending or denied.
 - Least privilege: six scopes, each with a written reason.

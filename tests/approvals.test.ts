@@ -96,6 +96,14 @@ describe('handleStatusChange', () => {
     expect(ledger[0].outcome).toBe('rejected, not executed. Reason: no comment given');
   });
 
+  it('Rejected comment ending in a full stop does not produce ".."', async () => {
+    const { deps, ledger, comments } = fakeDeps({ latestComment: vi.fn(async () => 'On hold until review is done.') });
+    await handleStatusChange(change('Rejected'), deps);
+    expect(ledger[0].outcome).toBe('rejected, not executed. Reason: On hold until review is done.');
+    expect(comments[0]).toContain('Reason: On hold until review is done. Ledger record #');
+    expect(comments[0]).not.toContain('..');
+  });
+
   it('Approved but execution fails: logged honestly as approved + failed outcome', async () => {
     const { deps, ledger, comments, statuses } = fakeDeps({ execute: vi.fn(async () => { throw new Error('vendor missing'); }) });
     await handleStatusChange(change('Approved'), deps);
