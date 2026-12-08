@@ -29,6 +29,9 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Every decision is recorded in a hash-chained ledger.** The same agent can audit it ("Is the trail intact?
   What happened to the Acme spend?") and cites record numbers. If a record is edited in the database,
   verification names the record where the chain breaks.
+- **Anchors catch a full rewrite.** Every hour the latest hash is copied to a Confluence page, outside the
+  database. Someone who edits a record *and* recomputes every hash fools the chain, but not the anchors:
+  verification reports the ledger as rewritten and narrows down where.
 - **An admin page in Jira** shows runs, pending approvals and the policy as the app parsed it.
 
 ## How we built it
@@ -38,7 +41,7 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Forge SQL** for the ledger and pending approvals; **Jira trigger** (`avi:jira:updated:issue`) for decisions;
   **UI Kit** for the admin page.
 - **TypeScript** in small modules: policy parser, matcher, gate, approvals, ledger. The logic takes its
-  dependencies as parameters, so 60 unit tests run without Forge.
+  dependencies as parameters, so 71 unit tests run without Forge.
 - No AI in the decision path: the policy parser is deterministic, and SHA-256 comes from Node's `crypto`.
   The app makes no external calls and qualifies for **Runs on Atlassian**.
 
@@ -55,6 +58,10 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
   rejected and the action falls back to HIGH.
 - **Platform limits:** a second Rovo agent was rejected for this app, so one agent handles onboarding and
   auditing.
+- **The gap in a hash chain.** A chain catches an edit, but not someone who recomputes every hash after it.
+  We added anchors on a Confluence page, and made the app refuse to anchor a ledger that doesn't verify, so a
+  tampered state can never be anchored as if it were trusted. Rovo's model (sensibly) declines to "rewrite an
+  audit log", so the rewrite simulation for the demo lives on a development-only admin panel.
 
 ## Accomplishments that we're proud of
 - The whole loop works live: a Rovo or MCP request, the policy decision, a Jira approval, the action running
@@ -68,8 +75,7 @@ Jira status change are things every business team already understands. We also l
 status messages matter for agents: "not done yet, waiting for finance" is a feature.
 
 ## What's next
-Anchoring the ledger's latest hash outside the database (today it is tamper-evident, not tamper-proof),
-discovering which agents are active, alerts, multiple approval workflows, and SSO-aware approver roles.
+Locking the anchors page so only the app can edit it, discovering which agents are active, alerts, multiple approval workflows, and SSO-aware approver roles.
 
 ## Built with
 forge, rovo-agents, forge-mcp, forge-sql, ui-kit, jira, confluence, typescript, node.js

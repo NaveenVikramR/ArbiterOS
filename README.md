@@ -100,16 +100,36 @@ hash = SHA-256( prev_hash + canonical JSON of the record )      (first record: p
 Changing any old record changes its hash and breaks every link after it. `verify_ledger` walks the chain
 and names the first broken record ([src/ledger/hash.ts](src/ledger/hash.ts)).
 
+**Anchors: catching a full rewrite.** The chain alone has a gap: someone with full database access could
+edit a record *and* recompute every hash after it, and the chain would look fine again. So every hour a
+scheduled trigger copies the latest record's hash to a Confluence page, **ArbiterOS Ledger Anchors**
+(time, record number, full hash). That copy is outside the database, and Confluence keeps the page's
+version history. Verification then also checks that every anchored record still has exactly its
+anchored hash ([src/ledger/anchor.ts](src/ledger/anchor.ts)):
+
+- A plain edit is caught by the chain: *"Ledger BROKEN at record #12"*.
+- An edit with recomputed hashes passes the chain but fails an anchor: *"Ledger REWRITTEN: … record #16
+  no longer matches the anchor written … so a record between #9 and #16 was changed"*. The range is
+  between the last anchor that still matches and the first that doesn't, so more anchors give a tighter range.
+- Records deleted from the end are caught too, because an anchor then points past the end.
+- The app **refuses to anchor a ledger that doesn't verify**, so a tampered state never gets "blessed".
+  Anchoring is skipped when nothing is new, which also makes a duplicate trigger run harmless.
+- If the anchors page can't be read, verification says so as a warning rather than claiming it's intact.
+
 Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spend requests?"** and it uses:
 - `query_ledger`: search by action, decision or text (a vendor name, a Jira key). Each record has an ID such as `#3`, and the agent cites those IDs.
-- `verify_ledger`: checks the whole chain.
+- `verify_ledger`: checks the whole chain and the anchors.
 - `tamper_ledger` (**development only**): edits a record in the database without fixing its hash, so the
   demo can show verification catching it, and can restore it afterwards. It refuses to run outside the
-  development environment.
+  development environment. (Rovo's model declines a request to *rewrite* hashes, so that simulation is on
+  the admin page instead.)
 
 ### Admin page
 **Jira → Apps → ArbiterOS** has three tabs:
-- **Runs:** the ledger, newest first, with the verification result. Records at or after a broken link are marked *untrusted*.
+- **Runs:** the ledger, newest first, with the verification result (chain and anchors). Records that can no
+  longer be trusted are marked *untrusted*. **Anchor now** writes an anchor immediately. In development only,
+  **Demo tools** can edit a record without fixing its hash, simulate a full rewrite with recomputed hashes,
+  and restore it.
 - **Pending approvals:** items waiting in Jira, linked to the work items.
 - **Policy:** the rules as the app actually parsed them, plus any rows it could not read.
 
@@ -176,7 +196,7 @@ stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app
 ## Development
 
 ```bash
-npm test          # 60 unit tests (vitest): parser, matcher, gate, approvals, ledger, auditor, UI data
+npm test          # 71 unit tests (vitest): parser, matcher, gate, approvals, ledger, anchors, auditor, UI data
 npm run typecheck
 npm run lint      # forge lint
 ```
@@ -192,7 +212,7 @@ src/
   policy/              table extraction, parser, matcher, loading from Confluence
   actions/             input rules and the four actions
   approvals/           Jira items, the idempotent claim, the status-change trigger
-  ledger/              hash chain, storage, auditor helpers
+  ledger/              hash chain, storage, anchors, auditor helpers, dev-only tamper demo
   ui/ + frontend/      admin page backend and UI Kit page
   db/schema.ts         Forge SQL tables (migrations)
 docs/day1-findings.md  platform checks and design decisions, with evidence
@@ -204,8 +224,11 @@ docs/day1-findings.md  platform checks and design decisions, with evidence
 
 - **One Rovo agent, two roles.** Forge rejected a second `rovo:agent` in this app ("Agent not allowed"), so
   the same agent does onboarding and auditing.
-- **Tamper-evident, not tamper-proof.** Someone with full database access could rewrite the *whole* chain
-  from the edit onwards. Anchoring the latest hash outside the database is on the roadmap.
+- **Tamper-evident, not tamper-proof.** Anchors catch a rewritten database, but records newer than the latest
+  anchor (up to an hour) are protected by the hash chain only. Someone able to change *both* the database and
+  the anchors page could hide an edit, though the page edit stays in Confluence's page history. Restricting
+  who can edit the anchors page is a manual step today.
+- Deleting the anchors page makes verification report "no anchors yet"; the deletion shows in Confluence's trash.
 - **MCP agent names are self-reported.** The ledger labels them that way.
 - **Single site.** Multi-product (`app.compatibility`) apps are a Forge preview feature, limited to one site.
 - The policy must be the **first table** on the policy page.
@@ -213,7 +236,7 @@ docs/day1-findings.md  platform checks and design decisions, with evidence
 ## Roadmap (not built)
 
 Agent discovery, ROI reporting, alerts, multiple approval workflows, pricing, SSO, Marketplace listing,
-Teamwork Graph writes, and anchoring ledger hashes externally.
+Teamwork Graph writes, and locking the anchors page so only the app can edit it.
 
 ---
 

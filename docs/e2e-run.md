@@ -43,5 +43,23 @@ Run from Claude Code through the app's MCP connector (development tools, names e
 Found in step 20: an approver comment ending in a full stop produced "done.. Ledger record". Fixed in development 6.7.0 and production 2.2.0
 (the Jira comment drops the trailing full stop; the ledger keeps the comment exactly as written), with a test.
 
+## Anchors (2026-12-09, development 6.8.0 to 6.10.0)
+Ledger anchors were added after the main run: the latest hash is copied hourly to the Confluence page
+*ArbiterOS Ledger Anchors*, and verification checks the anchors as well as the chain.
+
+| # | What was done | Expected | Result |
+|---|---|---|---|
+| 22 | *Anchor now* on the Runs tab | Page created, one row for the latest record | Anchored #16; page created with one row |
+| 23 | *Anchor now* again | Nothing new, no row added | "Nothing new: record #16 is already anchored"; page version unchanged |
+| 24 | Hourly trigger | Runs, skips when nothing is new | Log: `anchor nothing-new` |
+| 25 | Dev tool *Simulate full rewrite* on #12 | Chain passes, anchors fail | "Ledger REWRITTEN … record #16 no longer matches the anchor"; #1–#16 untrusted (only one anchor, so a wide range) |
+| 26 | verify_ledger over MCP during the rewrite | Same verdict | `level: broken`, same message |
+| 27 | *Anchor now* during the rewrite | Refused | "Not anchored. Ledger REWRITTEN …" |
+| 28 | *Restore* #12 | Original hashes back, intact | "all 16 records verified … matches the latest anchor" (page and MCP) |
+
+Also found: Rovo's model declined "rewrite record 12" (it reported the tool as unavailable and never called
+it), while a plain "tamper" request still worked. The rewrite simulation therefore lives on the admin page
+(development only) instead of in the Rovo action.
+
 ## Not covered here
 - AGENTGATE-3 (Payroll admin) is left pending on purpose for the demo.

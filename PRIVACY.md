@@ -23,7 +23,8 @@ In Forge SQL, inside your site's installation:
 
 In your own Jira and Confluence, the app also creates:
 - **Jira work items** in the `AGENTGATE` space for approvals, with comments.
-- **Confluence pages:** the policy page and vendor summary pages.
+- **Confluence pages:** the policy page, vendor summary pages, and the *Ledger Anchors* page. The anchors page
+  holds only times, record numbers and hashes, no personal data.
 
 These are normal Jira and Confluence content, subject to your site's own permissions and retention.
 

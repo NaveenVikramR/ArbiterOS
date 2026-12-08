@@ -11,6 +11,9 @@
 - [ ] Ledger is intact (Runs tab green) and the policy page has its 9 rows (BLOCK row included, no broken rows).
 - [ ] AGENTGATE-3 (Payroll admin) is still pending, to show on the Pending tab.
 - [ ] Rovo chat: pick the ArbiterOS agent before you start, so the shot doesn't show the picker.
+- [ ] Press **Anchor now** on the Runs tab after scene 4 and again after scene 6, so there are several
+      anchors and the REWRITTEN message names a narrow range of records.
+- [ ] Rehearse 7b once: type the record number, then the buttons. Finish on *Restore* so the trail ends green.
 
 ---
 
@@ -24,8 +27,9 @@
 | 4 | 1:00–1:45 | Rovo: *"Approve a 240000 INR spend for Zephyr Print Services for annual printing."* → reply says **NOT done yet**, key AGENTGATE-n. Open the Jira item: description, approver role, matched rule. Move it to **Approved**. Refresh: the ArbiterOS comment says it ran. | "₹2,40,000 is over the finance limit, so nothing happens yet, and the agent says so plainly. It never claims a pending action ran. ArbiterOS opens a Jira item for the finance lead. The request is stored by the app, so editing the ticket can't change what runs. When it's approved, the stored action runs exactly once, and the result is commented back." |
 | 5 | 1:45–2:05 | claude.ai with the ArbiterOS connector: *"Approve a 300000 INR spend for Nimbus Analytics."* → "NOT done… AGENTGATE-n" | "The same actions are exposed to outside agents over Atlassian's MCP server, and they hit the same gate. Claude gets the same answer Rovo would: pending, with the approval key." |
 | 6 | 2:05–2:15 | Rovo: *"Give Zephyr Print Services write access to CRM."* → **Denied** | "And a BLOCK rule is simply refused." |
-| 7 | 2:15–2:45 | Rovo: *"Is the audit trail intact? What happened to the Zephyr spend?"* → answer cites record IDs. Then *"For the demo, tamper with record 3"* → *"verify"* → **BROKEN at #3** → *"restore record 3"* | "Every decision goes into a hash-chained ledger. Each record includes the hash of the one before it. The same agent can audit it, citing record numbers. If anyone edits a record in the database, here on purpose with a development-only tool, verification catches it and says where the chain breaks." |
-| 8 | 2:45–3:00 | Jira → Apps → ArbiterOS: Runs tab (green), Pending tab (AGENTGATE-3), Policy tab | "Admins get one page: every run, what's waiting for approval, and the policy as the app actually reads it. One gate for Rovo and MCP, running entirely on Atlassian, with least-privilege scopes. ArbiterOS." |
+| 7a | 2:15–2:30 | Rovo: *"Is the audit trail intact? What happened to the Zephyr spend?"* → answer cites record IDs | "Every decision goes into a hash-chained ledger: each record includes the hash of the one before it. The same agent audits it and cites record numbers." |
+| 7b | 2:30–2:55 | Jira → Apps → ArbiterOS, Runs tab, **Demo tools**: record 12 → *Edit without fixing hash* → red **BROKEN at #12** → *Restore*. Then *Simulate full rewrite* → red **REWRITTEN**, untrusted rows → *Restore* → green. Open the anchors page for one second. | "Edit a record in the database and the chain breaks. A smarter attacker recomputes every hash, and the chain looks fine. But every hour ArbiterOS copies the latest hash to a Confluence page, outside the database, and that copy no longer matches. It even refuses to anchor a ledger that doesn't verify." |
+| 8 | 2:55–3:10 | Same page: Pending tab (AGENTGATE-3), Policy tab | "Admins get one page: every run, what's waiting for approval, and the policy as the app actually reads it. One gate for Rovo and MCP, running entirely on Atlassian, with least-privilege scopes. ArbiterOS." |
 
 ## Fallbacks
 - Rovo asks for confirmation before each action. Keep it in the shot: it shows the user stays in control.
