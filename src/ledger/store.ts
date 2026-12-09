@@ -10,8 +10,12 @@ interface LedgerRow extends Omit<LedgerRecord, 'user'> {
 }
 
 function toRecord(row: LedgerRow): LedgerRecord {
-  const { user_id, ...rest } = row;
-  return { ...rest, seq: Number(rest.seq), user: user_id };
+  const { user_id, policy_version, policy_hash, ...rest } = row as LedgerRow & { policy_version: number | null; policy_hash: string | null };
+  const record: LedgerRecord = { ...rest, seq: Number(rest.seq), user: user_id };
+  // Older records have NULL here. Leaving the field out keeps their hash exactly as it was written.
+  if (policy_version !== null && policy_version !== undefined) record.policy_version = Number(policy_version);
+  if (policy_hash !== null && policy_hash !== undefined) record.policy_hash = policy_hash;
+  return record;
 }
 
 async function lastRecord(): Promise<LedgerRecord | undefined> {
@@ -28,13 +32,13 @@ export async function appendLedger(entry: LedgerEntry): Promise<{ seq: number }>
       await sql
         .prepare(
           `INSERT INTO ledger (seq, timestamp, platform, agent, user_id, action, input, matched_rule,
-             decision, approver, outcome, jira_key, prev_hash, hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             decision, approver, outcome, jira_key, policy_version, policy_hash, prev_hash, hash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bindParams(
           record.seq, record.timestamp, record.platform, record.agent, record.user, record.action, record.input,
           record.matched_rule, record.decision, record.approver, record.outcome, record.jira_key,
-          record.prev_hash, record.hash
+          record.policy_version ?? null, record.policy_hash ?? null, record.prev_hash, record.hash
         )
         .execute();
       return { seq: record.seq };

@@ -16,14 +16,16 @@ import {
 } from './db/executions';
 import { recoverExecutions } from './execution';
 import { runTamper } from './ledger/tamper';
-import { loadPolicy } from './policy/source';
+import { clearPolicyCache, loadPolicy, loadShadow, writeLivePage } from './policy/source';
+import { handlePublishStatusChange } from './policy/publishFlow';
+import { claimPublish, finishPublish, getPublishRequest, insertVersion } from './db/policyStore';
 
 // Backend for the admin page (src/frontend/index.tsx).
 export { handler as uiResolver } from './ui/resolver';
 
 const deps: GovernedDeps = {
   loadPolicy, execute: executeAction, createApproval, appendLedger, loadHistory: readLedger, lockVendor,
-  startExecution, finishExecution, idempotency,
+  startExecution, finishExecution, idempotency, loadShadow,
 };
 
 // What the agent reads back. The message says plainly what did and did not happen.
@@ -109,8 +111,18 @@ export async function tamperLedger(payload: any) {
 }
 
 // Jira trigger: an approval work item changed. Only status moves to Approved / Rejected do anything.
+// A policy publish item is handled by policy/publishFlow.ts; every other item by approvals/flow.ts.
 export async function onIssueUpdated(event: any) {
-  const outcome = await handleStatusChange(statusChangeFromEvent(event), {
+  const change = statusChangeFromEvent(event);
+  const publish = await handlePublishStatusChange(change, {
+    getPublishRequest, claimPublish, finishPublish, insertVersion, writeLivePage, clearPolicyCache,
+    appendLedger, addComment, latestComment, displayName,
+  });
+  if (publish.handled) {
+    console.log('policy publish trigger', event?.issue?.key, JSON.stringify(publish));
+    return;
+  }
+  const outcome = await handleStatusChange(change, {
     claim, finish, execute: executeAction, appendLedger, addComment, latestComment, displayName,
     loadPolicy, startExecution, finishExecution,
   });

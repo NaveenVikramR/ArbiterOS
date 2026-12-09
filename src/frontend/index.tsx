@@ -1,11 +1,11 @@
 // Admin page (UI Kit). Three tabs: Runs (the ledger), Pending approvals, Policy.
-// It only displays data; every change still goes through the agent, Jira or the policy page.
-// Policy replay only reads the ledger.
+// It mostly displays data. Changes still go through the agent or Jira: "Request publish" only opens a
+// Jira item that someone else must approve, and shadow mode never changes a decision.
 // The one exception is "Anchor now", which adds the latest ledger hash to the anchors page.
 
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, DynamicTable, Inline, Link, Lozenge, SectionMessage, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield,
+  Box, Button, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Tab, TabList, TabPanel, Tabs, Text, Textfield,
   useProductContext,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -103,7 +103,7 @@ function RunsTab() {
           cells: [
             cell('record', r.trusted ? r.record : `${r.record} (untrusted)`),
             cell('time', r.timestamp.replace('T', ' ').slice(0, 19)),
-            cell('platform', r.platform === 'rovo' ? 'Rovo' : 'MCP'),
+            cell('platform', r.platform === 'rovo' ? 'Rovo' : r.platform === 'admin' ? 'Admin page' : 'MCP'),
             // Shorten "Rovo agent <long id>" for display; the ledger keeps the full id.
             cell('agent', r.agent.replace(/^(Rovo agent [0-9a-f]{8})[0-9a-f-]+$/, '$1…')),
             cell('action', r.action),
@@ -142,35 +142,94 @@ function PendingTab({ siteUrl }: { siteUrl?: string }) {
   );
 }
 
-/** Runs every past decision through the current policy and lists the ones that would change. Read-only. */
-function PolicyReplay() {
+const changesTable = (changed: any[]) => (
+  <DynamicTable
+    head={{ cells: [cell('record', 'Record'), cell('action', 'Action'), cell('what', 'Request'), cell('before', 'Was'), cell('after', 'Would be'), cell('rule', 'Because')] }}
+    rows={changed.map((c: any) => ({
+      key: String(c.record),
+      cells: [
+        cell('record', `#${c.record}`),
+        cell('action', c.action),
+        cell('what', c.summary),
+        cell('before', <Lozenge appearance={RISK_LOOK[c.before] ?? 'neutral'}>{c.before}</Lozenge>),
+        cell('after', <Lozenge appearance={RISK_LOOK[c.after] ?? 'neutral'}>{c.after}</Lozenge>),
+        cell('rule', c.rule),
+      ],
+    }))}
+  />
+);
+
+/** The draft: dry run against past decisions, then request a publish (approved by someone else in Jira). */
+function DraftSection({ data, siteUrl, onChange }: { data: any; siteUrl?: string; onChange: () => void }) {
   const [result, setResult] = useState<any>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const run = () => {
-    setMessage('Replaying…');
+  const call = (name: string, working: string, after?: () => void) => {
+    setMessage(working);
     setResult(null);
-    invoke<any>('replayPolicy')
-      .then((r: any) => { setMessage(r.ok ? r.message : `Replay failed: ${r.error}`); setResult(r.ok ? r : null); })
-      .catch((e) => setMessage(`Replay failed: ${String(e?.message ?? e)}`));
+    invoke<any>(name)
+      .then((r: any) => {
+        setMessage(r.ok ? r.summary ?? r.message : r.error);
+        if (r.ok && r.changed) setResult(r);
+        if (r.ok && after) after();
+      })
+      .catch((e) => setMessage(`Failed: ${String(e?.message ?? e)}`));
   };
+  const jiraLink = (key: string) => (siteUrl ? <Link href={`${siteUrl}/browse/${key}`} openNewTab>{key}</Link> : <Text>{key}</Text>);
   return (
     <Stack space="space.100">
-      <Text>After changing the table, check which past decisions it would have decided differently (including the split-spend check). This reads the ledger and changes nothing.</Text>
-      <Box><Button onClick={run}>Replay the policy against past decisions</Button></Box>
+      <Heading size="small">Draft</Heading>
+      <Text>Edit the draft page to propose changes. Nothing in it is in force until it is published, and someone who did not edit it must approve the publish in Jira.</Text>
+      <Inline space="space.100" alignBlock="center">
+        <Link href={data.draft.pageUrl} openNewTab>Open the draft page</Link>
+        <Text>{data.draft.sameAsLive ? 'The draft is the same as the live policy.' : `The draft differs from the live policy (draft hash ${data.draft.hash}).`}</Text>
+      </Inline>
+      {data.draft.errors.length > 0 && (
+        <SectionMessage appearance="warning" title="Some draft rows could not be read">
+          <Stack space="space.050">
+            {data.draft.errors.map((e: any) => <Text key={e.row}>{`Row ${e.row}: ${e.reason}.`}</Text>)}
+          </Stack>
+        </SectionMessage>
+      )}
+      {data.pending && (
+        <SectionMessage appearance="information" title="A publish is waiting for approval">
+          <Inline space="space.100">{jiraLink(data.pending.jiraKey)}<Text>{`requested by ${data.pending.requestedBy}. Dry run: ${data.pending.dryRun}`}</Text></Inline>
+        </SectionMessage>
+      )}
+      <Inline space="space.100">
+        <Button onClick={() => call('dryRunDraft', 'Running the draft against past decisions…')}>Dry run the draft against past decisions</Button>
+        <Button appearance="primary" isDisabled={data.draft.sameAsLive || !!data.pending} onClick={() => call('requestPublish', 'Requesting a publish…', onChange)}>Request publish</Button>
+      </Inline>
       {message && <Text>{message}</Text>}
-      {result?.changed?.length > 0 && (
+      {result?.changed?.length > 0 && changesTable(result.changed)}
+    </Stack>
+  );
+}
+
+/** Shadow mode: the draft decides alongside the live policy; the ledger notes every disagreement. */
+function ShadowSection({ data, onChange }: { data: any; onChange: () => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  const call = (name: string) => {
+    invoke<any>(name)
+      .then((r: any) => { setMessage(r.ok ? r.message : r.error); onChange(); })
+      .catch((e) => setMessage(`Failed: ${String(e?.message ?? e)}`));
+  };
+  const shadow = data.shadow;
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Shadow mode</Heading>
+      <Text>{shadow
+        ? `On until ${shadow.endsAt.replace('T', ' ').slice(0, 16)} UTC with draft ${shadow.hash}. The live policy still decides; ${shadow.disagreements.length} call(s) so far where the draft would have decided differently.`
+        : 'Off. Turn it on to evaluate the draft next to the live policy on real calls for 24 hours, without changing any decision.'}</Text>
+      <Box>{shadow
+        ? <Button onClick={() => call('stopShadow')}>Stop shadow mode</Button>
+        : <Button isDisabled={data.draft.sameAsLive} onClick={() => call('startShadow')}>Start shadow mode for 24 hours</Button>}</Box>
+      {message && <Text>{message}</Text>}
+      {shadow?.disagreements?.length > 0 && (
         <DynamicTable
-          head={{ cells: [cell('record', 'Record'), cell('action', 'Action'), cell('what', 'Request'), cell('before', 'Was'), cell('after', 'Would be'), cell('rule', 'Because')] }}
-          rows={result.changed.map((c: any) => ({
-            key: String(c.record),
-            cells: [
-              cell('record', `#${c.record}`),
-              cell('action', c.action),
-              cell('what', c.summary),
-              cell('before', <Lozenge appearance={RISK_LOOK[c.before] ?? 'neutral'}>{c.before}</Lozenge>),
-              cell('after', <Lozenge appearance={RISK_LOOK[c.after] ?? 'neutral'}>{c.after}</Lozenge>),
-              cell('rule', c.rule),
-            ],
+          head={{ cells: [cell('record', 'Record'), cell('action', 'Action'), cell('decision', 'Live decision'), cell('shadow', 'Draft would')] }}
+          rows={shadow.disagreements.map((d: any) => ({
+            key: d.record,
+            cells: [cell('record', d.record), cell('action', d.action), cell('decision', d.decision), cell('shadow', d.shadow)],
           }))}
         />
       )}
@@ -178,43 +237,62 @@ function PolicyReplay() {
   );
 }
 
-function PolicyTab() {
+function PolicyTab({ siteUrl }: { siteUrl?: string }) {
   const { data, error, reload } = useResolver<any>('getPolicy');
   if (error || (data && !data.ok)) {
     return (
-      <SectionMessage appearance="error" title="Policy page could not be read">
+      <SectionMessage appearance="error" title="Policy could not be read">
         <Text>{error ?? data.error}. Until it can be read, every action needs approval (fail-safe HIGH).</Text>
       </SectionMessage>
     );
   }
+  if (!data) return <Text>Loading…</Text>;
+  const live = data.live;
   return (
-    <Stack space="space.200">
-      <Text>Rules come from the Confluence page; edit the table there. The first matching row wins.</Text>
-      {data && <Box><Link href={data.pageUrl} openNewTab>Open the policy page</Link></Box>}
-      {data?.errors?.length > 0 && (
-        <SectionMessage appearance="warning" title="Some rows could not be read">
-          <Stack space="space.050">
-            {data.errors.map((e: any) => <Text key={e.row}>{`Row ${e.row}: ${e.reason}. Calls to that action need approval until it is fixed.`}</Text>)}
-          </Stack>
-        </SectionMessage>
-      )}
-      <Box><Button onClick={reload}>Reload policy</Button></Box>
-      <DynamicTable
-        isLoading={!data}
-        emptyView={<Text>The policy has no rules; every action needs approval.</Text>}
-        head={{ cells: [cell('row', 'Row'), cell('action', 'Action'), cell('condition', 'Condition'), cell('risk', 'Risk'), cell('approver', 'Approver')] }}
-        rows={(data?.rules ?? []).map((r: any) => ({
-          key: String(r.row),
-          cells: [
-            cell('row', String(r.row)),
-            cell('action', r.action),
-            cell('condition', r.condition),
-            cell('risk', <Lozenge appearance={RISK_LOOK[r.risk] ?? 'neutral'}>{r.risk}</Lozenge>),
-            cell('approver', r.approver),
-          ],
-        }))}
-      />
-      <PolicyReplay />
+    <Stack space="space.300">
+      <Stack space="space.100">
+        <Heading size="small">{`Live policy: version ${live.version}`}</Heading>
+        <Text>{`Hash ${live.hash}. ${live.jiraKey === '-'
+          ? `Imported ${live.publishedAt} UTC from the policy page when versions were introduced.`
+          : `Published ${live.publishedAt} UTC, requested by ${live.requestedBy}, approved by ${live.approvedBy} (${live.jiraKey}).`} Every ledger record names the version that decided it. The first matching row wins.`}</Text>
+        <Inline space="space.100">
+          <Link href={live.pageUrl} openNewTab>Open the policy page (a read-only copy)</Link>
+          <Button onClick={reload}>Reload</Button>
+        </Inline>
+        {live.errors.length > 0 && (
+          <SectionMessage appearance="warning" title="Some rows could not be read">
+            <Stack space="space.050">
+              {live.errors.map((e: any) => <Text key={e.row}>{`Row ${e.row}: ${e.reason}. Calls to that action need approval until it is fixed.`}</Text>)}
+            </Stack>
+          </SectionMessage>
+        )}
+        <DynamicTable
+          emptyView={<Text>The policy has no rules; every action needs approval.</Text>}
+          head={{ cells: [cell('row', 'Row'), cell('action', 'Action'), cell('condition', 'Condition'), cell('risk', 'Risk'), cell('approver', 'Approver')] }}
+          rows={live.rules.map((r: any) => ({
+            key: String(r.row),
+            cells: [
+              cell('row', String(r.row)),
+              cell('action', r.action),
+              cell('condition', r.condition),
+              cell('risk', <Lozenge appearance={RISK_LOOK[r.risk] ?? 'neutral'}>{r.risk}</Lozenge>),
+              cell('approver', r.approver),
+            ],
+          }))}
+        />
+      </Stack>
+      <DraftSection data={data} siteUrl={siteUrl} onChange={reload} />
+      <ShadowSection data={data} onChange={reload} />
+      <Stack space="space.100">
+        <Heading size="small">Published versions</Heading>
+        <DynamicTable
+          head={{ cells: [cell('v', 'Version'), cell('hash', 'Hash'), cell('at', 'Published (UTC)'), cell('req', 'Requested by'), cell('appr', 'Approved by'), cell('jira', 'Jira')] }}
+          rows={data.versions.map((v: any) => ({
+            key: String(v.version),
+            cells: [cell('v', `v${v.version}`), cell('hash', v.hash), cell('at', v.publishedAt), cell('req', v.requestedBy), cell('appr', v.approvedBy), cell('jira', v.jiraKey)],
+          }))}
+        />
+      </Stack>
     </Stack>
   );
 }
@@ -230,7 +308,7 @@ function App() {
       </TabList>
       <TabPanel><Box padding="space.200"><RunsTab /></Box></TabPanel>
       <TabPanel><Box padding="space.200"><PendingTab siteUrl={context?.siteUrl} /></Box></TabPanel>
-      <TabPanel><Box padding="space.200"><PolicyTab /></Box></TabPanel>
+      <TabPanel><Box padding="space.200"><PolicyTab siteUrl={context?.siteUrl} /></Box></TabPanel>
     </Tabs>
   );
 }

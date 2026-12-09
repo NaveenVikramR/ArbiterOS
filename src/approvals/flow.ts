@@ -127,16 +127,19 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
   // Check 2: re-decide under the current policy; the stricter decision wins. The request was HIGH and a
   // person has approved it, so only a BLOCK can still stop it. If the policy can't be read, the fail-safe
   // answer is HIGH, which this approval already satisfies, so it goes ahead.
+  let policyFields: { policy_version?: number; policy_hash?: string } = {}; // the version that rechecked it
   if (deps.loadPolicy) {
     let now: ReturnType<typeof decide> | null = null;
     try {
-      now = decide(await deps.loadPolicy(), request.action, request.input);
+      const policy = await deps.loadPolicy();
+      policyFields = { policy_version: policy.version, policy_hash: policy.hash };
+      now = decide(policy, request.action, request.input);
     } catch (error) {
       console.log('policy recheck skipped', errorText(error));
     }
     if (now?.risk === 'BLOCK') {
       const outcome = `not executed: approved in Jira, but the policy now blocks this action`;
-      const { seq } = await deps.appendLedger({ ...base, matched_rule: now.matchedRule, decision: 'denied', outcome });
+      const { seq } = await deps.appendLedger({ ...base, ...policyFields, matched_rule: now.matchedRule, decision: 'denied', outcome });
       await deps.finish(request.jiraKey, 'rejected', outcome);
       await deps.addComment(change.issueKey,
         `ArbiterOS: approved by ${approverName}, but the policy changed while this was waiting and now blocks it ` +
@@ -150,7 +153,7 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
     requestId: request.requestId ?? `jira-${request.jiraKey}`,
     action: request.action,
     input: request.input,
-    entry: base,
+    entry: { ...base, ...policyFields },
     successDecision: 'approved',
     failureDecision: 'approved', // still an approved request; the outcome says the run failed
   });

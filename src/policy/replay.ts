@@ -32,7 +32,7 @@ export interface ReplayResult {
 function summarize(action: string, input: Record<string, unknown>): string {
   if (action === 'approve_spend') return `${formatInr(Number(input.amount_inr))} for ${String(input.vendor)}`;
   return Object.entries(input)
-    .filter(([key]) => key !== 'reason' && key !== 'agent_name')
+    .filter(([key]) => key !== 'reason' && key !== 'agent_name' && key !== 'request_id')
     .map(([key, value]) => `${key}=${String(value)}`)
     .join(', ');
 }

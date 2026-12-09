@@ -36,6 +36,9 @@ export interface PolicyError {
 export interface Policy {
   rules: PolicyRule[];
   errors: PolicyError[];
+  // Set on the live policy: which published version it is (see lifecycle.ts). Absent on a draft.
+  version?: number;
+  hash?: string;
 }
 
 const RISKS: Risk[] = ['LOW', 'HIGH', 'BLOCK'];

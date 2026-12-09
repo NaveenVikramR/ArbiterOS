@@ -68,3 +68,13 @@ export async function updatePage(page: ConfluencePage, body: string): Promise<Co
   });
   return toPage(raw, raw._links?.base ?? '');
 }
+
+/** Account IDs of everyone who saved a version of the page newer than `afterVersion` (newest 100 versions). */
+export async function pageEditorsSince(pageId: string, afterVersion: number): Promise<string[]> {
+  const data = await request(route`/wiki/api/v2/pages/${pageId}/versions?limit=100`);
+  const authors = (data.results ?? [])
+    .filter((v: any) => Number(v.number) > afterVersion)
+    .map((v: any) => String(v.authorId ?? ''))
+    .filter((id: string) => id !== '');
+  return [...new Set<string>(authors)];
+}

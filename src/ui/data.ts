@@ -5,6 +5,7 @@ import { toAuditView } from '../ledger/audit';
 import { FullVerify } from '../ledger/anchor';
 import { LedgerRecord } from '../ledger/hash';
 import { Policy } from '../policy/parser';
+import { PolicyVersion, shortPolicyHash } from '../policy/lifecycle';
 
 export const RUNS_SHOWN = 50;
 
@@ -40,4 +41,30 @@ export function policyView(policy: Policy, pageUrl: string) {
     })),
     errors: policy.errors.map((e) => ({ row: e.row, text: e.text, reason: e.reason })),
   };
+}
+
+/** One published version, as the Policy tab shows it. */
+export function versionView(v: PolicyVersion) {
+  return {
+    version: v.version,
+    hash: shortPolicyHash(v.hash),
+    publishedAt: v.publishedAt.replace('T', ' ').slice(0, 16),
+    requestedBy: v.requestedBy,
+    approvedBy: v.approvedBy,
+    jiraKey: v.jiraKey,
+  };
+}
+
+/** Ledger records since shadow mode started where the draft would have decided differently (newest first). */
+export function shadowDisagreements(records: LedgerRecord[], startedAt: number) {
+  return records
+    .filter((r) => Date.parse(r.timestamp) >= startedAt && r.matched_rule.includes(' · shadow: '))
+    .sort((a, b) => b.seq - a.seq)
+    .slice(0, 20)
+    .map((r) => ({
+      record: `#${r.seq}`,
+      action: r.action,
+      decision: r.decision,
+      shadow: r.matched_rule.split(' · shadow: ')[1],
+    }));
 }

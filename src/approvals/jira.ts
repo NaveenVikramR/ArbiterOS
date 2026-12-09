@@ -8,6 +8,8 @@ import { FAILSAFE_APPROVER } from '../policy/matcher';
 import { APPROVAL_PROJECT_KEY } from './flow';
 import { savePending } from './pending';
 import { requestHash, shortHash } from './requestHash';
+import { shortPolicyHash } from '../policy/lifecycle';
+import type { PublishItemDetails } from '../policy/publishFlow';
 
 async function jira(path: ReturnType<typeof route>, method = 'GET', body?: unknown) {
   const response = await api.asApp().requestJira(path, {
@@ -108,4 +110,34 @@ export async function displayName(accountId: string): Promise<string> {
   } catch {
     return accountId; // a name is nice to have; never fail the approval over it
   }
+}
+
+/** The approval item for publishing the draft policy (see policy/publishFlow.ts). */
+export async function createPublishItem(details: PublishItemDetails): Promise<{ jiraKey: string }> {
+  const changes = details.dryRun.changed.slice(0, 15).map((c) =>
+    line(`#${c.record} ${c.action}`, `${c.summary}: was ${c.before}, would be ${c.after}`)
+  );
+  const issue = await jira(route`/rest/api/3/issue`, 'POST', {
+    fields: {
+      project: { key: APPROVAL_PROJECT_KEY },
+      issuetype: { id: await firstIssueTypeId(APPROVAL_PROJECT_KEY) },
+      summary: `Policy change: publish the draft as version ${details.nextVersion}`,
+      labels: ['agentgate', 'policy-publish'],
+      description: doc(
+        paragraph(text('Someone asked to publish the draft policy page as the live policy. Nothing changes until this is approved.')),
+        paragraph(text('Two-person rule: the person who requested this and anyone who edited the draft cannot approve it. ' +
+          'Move this item to Approved to publish, or to Rejected (add a comment with the reason) to keep the current policy.')),
+        { type: 'bulletList', content: [
+          line('Requested by', details.requestedByName),
+          line('New version', `v${details.nextVersion}`),
+          line('Content hash', `${shortPolicyHash(details.contentHash)} (SHA-256 of the draft table as it was dry-run)`),
+          line('Dry run against past decisions', details.dryRun.summary),
+        ] },
+        ...(changes.length > 0
+          ? [paragraph(text('Past decisions that would change:', true)), { type: 'bulletList', content: changes }]
+          : [])
+      ),
+    },
+  });
+  return { jiraKey: issue.key };
 }

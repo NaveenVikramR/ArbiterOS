@@ -17,6 +17,7 @@ import { decide, Decision, FAILSAFE_APPROVER } from './policy/matcher';
 import { Policy } from './policy/parser';
 import { canonicalJson, LedgerRecord } from './ledger/hash';
 import { checkSplitSpend } from './policy/splitSpend';
+import { shadowNote } from './policy/lifecycle';
 
 export interface Caller {
   platform: 'rovo' | 'mcp';
@@ -36,6 +37,8 @@ export interface LedgerEntry {
   approver: string;
   outcome: string;
   jira_key: string;
+  policy_version?: number; // which published policy version decided this (see policy/lifecycle.ts)
+  policy_hash?: string;
 }
 
 export interface ApprovalRequest {
@@ -64,6 +67,8 @@ export interface GovernedDeps extends ExecutionDeps {
   // Returns a function that releases the lock, or null if another spend kept it busy too long.
   lockVendor?(vendor: string): Promise<(() => Promise<void>) | null>;
   idempotency?: IdempotencyStore;
+  // Shadow mode: a draft evaluated next to the live policy. Returns null when shadow mode is off.
+  loadShadow?(): Promise<{ policy: Policy; hash: string } | null>;
 }
 
 export type GovernedResult =
@@ -141,10 +146,22 @@ async function decideAndAct(
   // 2. Decide. If the policy page cannot be read, fail safe: needs approval.
   let decision: Decision;
   let release: (() => Promise<void>) | null = null; // set while we hold this vendor's spend lock
+  let policyFields: Pick<LedgerEntry, 'policy_version' | 'policy_hash'> = {}; // which published version decided
+  let shadow: string | null = null; // set when shadow mode is on and the draft disagrees
   const failSafe = (why: string): Decision => ({ risk: 'HIGH', approver: FAILSAFE_APPROVER, matchedRule: `${why}, so treated as HIGH` });
   try {
     const policy = await deps.loadPolicy();
+    policyFields = { policy_version: policy.version, policy_hash: policy.hash };
     decision = decide(policy, action, input);
+    // Shadow mode: decide again with the draft and note any disagreement. It never changes the decision.
+    if (deps.loadShadow) {
+      try {
+        const draft = await deps.loadShadow();
+        if (draft) shadow = shadowNote(decision, decide(draft.policy, action, input), draft.hash);
+      } catch (error) {
+        console.log('shadow policy unavailable', errorText(error));
+      }
+    }
     // 2b. A LOW spend may still be part of a larger split-up spend.
     if (deps.loadHistory && action === 'approve_spend' && decision.risk === 'LOW') {
       // Lock the vendor first. Without it, two spends sent at the same moment would both read the
@@ -181,7 +198,11 @@ async function decideAndAct(
 
   // 3. Act on the decision and write exactly one ledger record.
   async function carryOut(decision: Decision): Promise<GovernedResult> {
-    const ruleFields = { input: inputJson, matched_rule: decision.matchedRule };
+    const ruleFields = {
+      input: inputJson,
+      matched_rule: shadow ? `${decision.matchedRule} · ${shadow}` : decision.matchedRule,
+      ...policyFields,
+    };
 
     // 3a. BLOCK: always denied.
     if (decision.risk === 'BLOCK') {

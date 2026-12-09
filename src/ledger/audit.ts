@@ -39,6 +39,8 @@ export function toAuditView(r: LedgerRecord) {
     action: r.action,
     input: r.input,
     matched_rule: r.matched_rule,
+    // "v7 (1a2b3c4d5e6f)": the published policy version that decided it; "-" for records from before versions.
+    policy: r.policy_version ? `v${r.policy_version} (${(r.policy_hash ?? '').slice(0, 12)})` : '-',
     decision: r.decision,
     approver: r.approver || '-',
     outcome: r.outcome,

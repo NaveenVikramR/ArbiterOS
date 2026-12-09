@@ -22,6 +22,11 @@ export interface LedgerFields {
   approver: string;
   outcome: string;
   jira_key: string;
+  // The published policy version that made the decision. Absent on records written before policy
+  // versions existed (and on fail-safe records written when no policy could be loaded). A field that
+  // is absent is left out of the canonical JSON, so older records hash exactly as they always did.
+  policy_version?: number;
+  policy_hash?: string;
   prev_hash: string;
 }
 

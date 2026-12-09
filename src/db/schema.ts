@@ -120,7 +120,54 @@ const migrations = migrationRunner
   .enqueue('v013_spends_request_id', `ALTER TABLE spends ADD COLUMN request_id VARCHAR(100) NULL`)
   .enqueue('v014_spends_request_id_unique', `CREATE UNIQUE INDEX spends_request_id ON spends (request_id)`)
   .enqueue('v015_grants_request_id', `ALTER TABLE access_grants ADD COLUMN request_id VARCHAR(100) NULL`)
-  .enqueue('v016_grants_request_id_unique', `CREATE UNIQUE INDEX access_grants_request_id ON access_grants (request_id)`);
+  .enqueue('v016_grants_request_id_unique', `CREATE UNIQUE INDEX access_grants_request_id ON access_grants (request_id)`)
+  .enqueue(
+    // Published policy versions (policy/lifecycle.ts). The gate decides from the highest version.
+    'v017_create_policy_versions',
+    `CREATE TABLE IF NOT EXISTS policy_versions (
+       version INT PRIMARY KEY,
+       rows_json TEXT NOT NULL,
+       hash VARCHAR(64) NOT NULL,
+       published_at VARCHAR(40) NOT NULL,
+       requested_by VARCHAR(200) NOT NULL,
+       approved_by VARCHAR(200) NOT NULL,
+       jira_key VARCHAR(30) NOT NULL,
+       draft_version INT NOT NULL
+     )`
+  )
+  .enqueue(
+    // A request to publish the draft, waiting for a second person in Jira. The rows are a snapshot:
+    // what was dry-run is exactly what gets published, whatever happens to the draft page meanwhile.
+    'v018_create_policy_publishes',
+    `CREATE TABLE IF NOT EXISTS policy_publishes (
+       jira_key VARCHAR(30) PRIMARY KEY,
+       rows_json TEXT NOT NULL,
+       content_hash VARCHAR(64) NOT NULL,
+       draft_version INT NOT NULL,
+       requested_by_id VARCHAR(200) NOT NULL,
+       requested_by_name VARCHAR(200) NOT NULL,
+       editors_json TEXT NOT NULL,
+       dry_run TEXT NOT NULL,
+       status VARCHAR(20) NOT NULL,
+       created_at VARCHAR(40) NOT NULL
+     )`
+  )
+  .enqueue(
+    // Shadow mode: at most one row (id = 1), the draft being evaluated next to the live policy.
+    'v019_create_policy_shadow',
+    `CREATE TABLE IF NOT EXISTS policy_shadow (
+       id INT PRIMARY KEY,
+       rows_json TEXT NOT NULL,
+       hash VARCHAR(64) NOT NULL,
+       started_at BIGINT NOT NULL,
+       ends_at BIGINT NOT NULL,
+       started_by VARCHAR(200) NOT NULL
+     )`
+  )
+  // Which policy version decided each record. NULL on records written before versions existed;
+  // store.ts leaves NULLs out of the record, so those records hash exactly as before.
+  .enqueue('v020_ledger_policy_version', `ALTER TABLE ledger ADD COLUMN policy_version INT NULL`)
+  .enqueue('v021_ledger_policy_hash', `ALTER TABLE ledger ADD COLUMN policy_hash VARCHAR(64) NULL`);
 
 let migrated = false;
 
