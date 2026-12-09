@@ -79,7 +79,7 @@ The records are 2.8 seconds apart, so this run shows the lock table working on t
 prove the two calls overlapped. The overlap itself is covered by a unit test that runs both calls at once: without
 the lock both go through, with it the second goes for approval.
 
-## Approvals bound to the request, and exactly-once execution (2026-12-09, development 6.13.0)
+## Approvals bound to the request, and exactly-once execution (2026-12-09, development 6.13.0; deployed to production 2.6.0)
 
 | # | What was done | Expected | Result |
 |---|---|---|---|
