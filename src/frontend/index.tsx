@@ -1,5 +1,6 @@
 // Admin page (UI Kit). Three tabs: Runs (the ledger), Pending approvals, Policy.
 // It only displays data; every change still goes through the agent, Jira or the policy page.
+// Policy replay only reads the ledger.
 // The one exception is "Anchor now", which adds the latest ledger hash to the anchors page.
 
 import React, { useEffect, useState } from 'react';
@@ -141,6 +142,42 @@ function PendingTab({ siteUrl }: { siteUrl?: string }) {
   );
 }
 
+/** Runs every past decision through the current policy and lists the ones that would change. Read-only. */
+function PolicyReplay() {
+  const [result, setResult] = useState<any>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const run = () => {
+    setMessage('Replaying…');
+    setResult(null);
+    invoke<any>('replayPolicy')
+      .then((r: any) => { setMessage(r.ok ? r.message : `Replay failed: ${r.error}`); setResult(r.ok ? r : null); })
+      .catch((e) => setMessage(`Replay failed: ${String(e?.message ?? e)}`));
+  };
+  return (
+    <Stack space="space.100">
+      <Text>After changing the table, check which past decisions it would have decided differently (including the split-spend check). This reads the ledger and changes nothing.</Text>
+      <Box><Button onClick={run}>Replay the policy against past decisions</Button></Box>
+      {message && <Text>{message}</Text>}
+      {result?.changed?.length > 0 && (
+        <DynamicTable
+          head={{ cells: [cell('record', 'Record'), cell('action', 'Action'), cell('what', 'Request'), cell('before', 'Was'), cell('after', 'Would be'), cell('rule', 'Because')] }}
+          rows={result.changed.map((c: any) => ({
+            key: String(c.record),
+            cells: [
+              cell('record', `#${c.record}`),
+              cell('action', c.action),
+              cell('what', c.summary),
+              cell('before', <Lozenge appearance={RISK_LOOK[c.before] ?? 'neutral'}>{c.before}</Lozenge>),
+              cell('after', <Lozenge appearance={RISK_LOOK[c.after] ?? 'neutral'}>{c.after}</Lozenge>),
+              cell('rule', c.rule),
+            ],
+          }))}
+        />
+      )}
+    </Stack>
+  );
+}
+
 function PolicyTab() {
   const { data, error, reload } = useResolver<any>('getPolicy');
   if (error || (data && !data.ok)) {
@@ -177,6 +214,7 @@ function PolicyTab() {
           ],
         }))}
       />
+      <PolicyReplay />
     </Stack>
   );
 }

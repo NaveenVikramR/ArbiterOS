@@ -6,6 +6,10 @@ export type ActionName = (typeof ACTION_NAMES)[number];
 
 export type ActionInput = Record<string, unknown>;
 
+export function formatInr(amount: number): string {
+  return `₹${amount.toLocaleString('en-IN')}`; // 240000 -> ₹2,40,000
+}
+
 // Fields every action accepts in addition to its own. They describe the call, not the business data.
 export const META_FIELDS = ['agent_name', 'reason'] as const;
 

@@ -1,6 +1,6 @@
 // governedExecute: the one gate every agent action goes through.
 //
-//   validate input -> policy decision -> LOW: run it | HIGH: ask for approval | BLOCK: deny
+//   validate input -> policy decision (+ split-spend check) -> LOW: run it | HIGH: ask for approval | BLOCK: deny
 //   -> write exactly one ledger record -> tell the agent what really happened
 //
 // Everything that talks to Forge (policy page, database, Jira) is passed in as `deps`,
@@ -9,7 +9,8 @@
 import { ActionInput, ActionName, validateInput } from './actions/definitions';
 import { decide, Decision, FAILSAFE_APPROVER } from './policy/matcher';
 import { Policy } from './policy/parser';
-import { canonicalJson } from './ledger/hash';
+import { canonicalJson, LedgerRecord } from './ledger/hash';
+import { checkSplitSpend } from './policy/splitSpend';
 
 export interface Caller {
   platform: 'rovo' | 'mcp';
@@ -45,6 +46,8 @@ export interface GovernedDeps {
   execute(action: ActionName, input: ActionInput): Promise<string>; // returns a short summary of what was done
   createApproval(request: ApprovalRequest): Promise<{ jiraKey: string }>;
   appendLedger(entry: LedgerEntry): Promise<{ seq: number }>;
+  // Past ledger records, for the split-spend check. Optional: without it the check is skipped.
+  loadHistory?(): Promise<LedgerRecord[]>;
 }
 
 export type GovernedResult =
@@ -82,7 +85,21 @@ export async function governedExecute(
   // 2. Decide. If the policy page cannot be read, fail safe: needs approval.
   let decision: Decision;
   try {
-    decision = decide(await deps.loadPolicy(), action, input);
+    const policy = await deps.loadPolicy();
+    decision = decide(policy, action, input);
+    // 2b. A LOW spend may still be part of a larger split-up spend. Fail safe if history cannot be read.
+    if (deps.loadHistory && action === 'approve_spend' && decision.risk === 'LOW') {
+      let history: LedgerRecord[] | null = null;
+      try {
+        history = await deps.loadHistory();
+      } catch (error) {
+        decision = {
+          risk: 'HIGH', approver: FAILSAFE_APPROVER,
+          matchedRule: `spend history unavailable for the split-spend check (${errorText(error)}), so treated as HIGH`,
+        };
+      }
+      if (history) decision = checkSplitSpend(policy, action, input, decision, history, new Date());
+    }
   } catch (error) {
     decision = { risk: 'HIGH', approver: FAILSAFE_APPROVER, matchedRule: `policy unavailable (${errorText(error)}), so treated as HIGH` };
   }

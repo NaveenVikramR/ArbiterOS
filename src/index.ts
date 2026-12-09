@@ -16,7 +16,7 @@ import { loadPolicy } from './policy/source';
 // Backend for the admin page (src/frontend/index.tsx).
 export { handler as uiResolver } from './ui/resolver';
 
-const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger };
+const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger, loadHistory: readLedger };
 
 // What the agent reads back. The message says plainly what did and did not happen.
 function toAgentReply(action: ActionName, input: Record<string, unknown>, result: GovernedResult) {

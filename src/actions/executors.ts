@@ -5,11 +5,9 @@ import { sql } from '@forge/sql';
 import { ensureSchema } from '../db/schema';
 import { createPage, findPageByTitle, updatePage } from '../confluence';
 import { getPolicyPage } from '../policy/source';
-import { ActionInput, ActionName } from './definitions';
+import { ActionInput, ActionName, formatInr } from './definitions';
 
-export function formatInr(amount: number): string {
-  return `₹${amount.toLocaleString('en-IN')}`; // 240000 -> ₹2,40,000
-}
+export { formatInr }; // lives in definitions.ts so pure modules can use it
 
 interface VendorRow {
   name: string;
