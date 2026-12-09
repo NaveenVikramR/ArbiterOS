@@ -1,3 +1,6 @@
 node_modules/
 .env
 *.log
+
+# Demo video (uploaded separately, not committed)
+video/
