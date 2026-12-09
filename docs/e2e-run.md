@@ -69,7 +69,7 @@ it), while a plain "tamper" request still worked. The rewrite simulation therefo
 | 30 | Same again, a minute later | Held: ₹1,98,000 in 24 hours crosses row 1 | Pending, AGENTGATE-9, record #23: "split-spend check: ₹99,000 already spent … (records #22) + ₹99,000 = ₹1,98,000, which matches row 1" |
 | 31 | *Replay the policy against past decisions* on the Policy tab | Lists real differences only | "1 of 17 past decisions would come out differently": #12 (₹50,000, HIGH while a policy row was broken during testing) would now be LOW |
 
-## Same-moment spends (2026-12-09, development 6.12.0)
+## Same-moment spends (2026-12-09, development 6.12.0; deployed to production 2.5.0)
 
 | # | What was done | Expected | Result |
 |---|---|---|---|
