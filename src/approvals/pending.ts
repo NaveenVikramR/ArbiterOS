@@ -15,18 +15,21 @@ interface PendingRow {
   caller_json: string;
   matched_rule: string;
   approver_role: string;
+  request_id: string | null;
+  request_hash: string | null;
 }
 
-export async function savePending(jiraKey: string, request: ApprovalRequest, approverRole: string): Promise<void> {
+export async function savePending(jiraKey: string, request: ApprovalRequest, approverRole: string, hash: string): Promise<void> {
   await ensureSchema();
   await sql
     .prepare(
-      `INSERT INTO pending_actions (jira_key, action, input_json, ledger_input, caller_json, matched_rule, approver_role, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+      `INSERT INTO pending_actions (jira_key, action, input_json, ledger_input, caller_json, matched_rule, approver_role,
+         request_id, request_hash, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
     )
     .bindParams(
       jiraKey, request.action, JSON.stringify(request.input), request.inputJson, JSON.stringify(request.caller),
-      request.decision.matchedRule, approverRole, new Date().toISOString()
+      request.decision.matchedRule, approverRole, request.requestId, hash, new Date().toISOString()
     )
     .execute();
 }
@@ -49,6 +52,8 @@ export async function claim(jiraKey: string): Promise<PendingRequest | null> {
     caller: JSON.parse(row.caller_json),
     matchedRule: row.matched_rule,
     approverRole: row.approver_role,
+    requestId: row.request_id ?? null,
+    requestHash: row.request_hash ?? null,
   };
 }
 

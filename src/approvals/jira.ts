@@ -7,6 +7,7 @@ import { ApprovalRequest } from '../governed';
 import { FAILSAFE_APPROVER } from '../policy/matcher';
 import { APPROVAL_PROJECT_KEY } from './flow';
 import { savePending } from './pending';
+import { requestHash, shortHash } from './requestHash';
 
 async function jira(path: ReturnType<typeof route>, method = 'GET', body?: unknown) {
   const response = await api.asApp().requestJira(path, {
@@ -55,6 +56,7 @@ async function firstIssueTypeId(projectKey: string): Promise<string> {
 
 export async function createApproval(request: ApprovalRequest): Promise<{ jiraKey: string }> {
   const approverRole = request.decision.approver ?? FAILSAFE_APPROVER;
+  const hash = requestHash(request.action, request.input, request.caller);
   const inputLines = Object.entries(request.input).map(([key, value]) =>
     line(key, key === 'amount_inr' ? `${formatInr(Number(value))} (${value})` : String(value))
   );
@@ -75,6 +77,7 @@ export async function createApproval(request: ApprovalRequest): Promise<{ jiraKe
           line('Requested for user', request.caller.user),
           line('Agent\'s stated reason', request.reason),
           line('Matched policy rule', request.decision.matchedRule),
+          line('Request fingerprint', `${shortHash(hash)} (SHA-256 of the stored request, checked again before it runs)`),
         ] },
         paragraph(text('Inputs (stored by ArbiterOS; editing this ticket does not change what runs):', true)),
         { type: 'bulletList', content: inputLines }
@@ -82,7 +85,7 @@ export async function createApproval(request: ApprovalRequest): Promise<{ jiraKe
     },
   });
 
-  await savePending(issue.key, request, approverRole);
+  await savePending(issue.key, request, approverRole, hash);
   return { jiraKey: issue.key };
 }
 

@@ -11,16 +11,32 @@ import { filterRecords, toAuditView } from './ledger/audit';
 import { anchorNow, verifyAll } from './ledger/anchorPage';
 import { appendLedger, readLedger } from './ledger/store';
 import { lockVendor } from './db/spendLock';
+import {
+  claimForRecovery, finishExecution, idempotency, ledgerRecordFor, saveKeyedResult, startExecution, stuckExecutions,
+} from './db/executions';
+import { recoverExecutions } from './execution';
 import { runTamper } from './ledger/tamper';
 import { loadPolicy } from './policy/source';
 
 // Backend for the admin page (src/frontend/index.tsx).
 export { handler as uiResolver } from './ui/resolver';
 
-const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger, loadHistory: readLedger, lockVendor };
+const deps: GovernedDeps = {
+  loadPolicy, execute: executeAction, createApproval, appendLedger, loadHistory: readLedger, lockVendor,
+  startExecution, finishExecution, idempotency,
+};
 
 // What the agent reads back. The message says plainly what did and did not happen.
-function toAgentReply(action: ActionName, input: Record<string, unknown>, result: GovernedResult) {
+function toAgentReply(action: ActionName, input: Record<string, unknown>, result: GovernedResult & { repeated?: boolean }) {
+  const reply = toReply(action, input, result);
+  if (!result.repeated) return reply;
+  return {
+    ...reply, repeated: true,
+    message: `Same idempotency_key as an earlier call: this is that call's result, nothing ran again. ${reply.message}`,
+  };
+}
+
+function toReply(action: ActionName, input: Record<string, unknown>, result: GovernedResult) {
   switch (result.status) {
     case 'done':
       return { status: 'done', message: `Done: ${result.summary}.`, rule: result.matchedRule, ledgerRecord: result.ledgerRecord };
@@ -36,6 +52,11 @@ function toAgentReply(action: ActionName, input: Record<string, unknown>, result
       return { status: 'denied', message: `Denied by policy. Nothing was done.`, rule: result.matchedRule, ledgerRecord: result.ledgerRecord };
     case 'failed':
       return { status: 'failed', message: `Failed, nothing was done: ${result.error}`, ledgerRecord: result.ledgerRecord };
+    case 'in_progress':
+      return {
+        status: 'in_progress',
+        message: 'A call with this idempotency_key is still being processed. Nothing new was started. Ask again in a minute with the same key to get its result.',
+      };
   }
 }
 
@@ -91,6 +112,20 @@ export async function tamperLedger(payload: any) {
 export async function onIssueUpdated(event: any) {
   const outcome = await handleStatusChange(statusChangeFromEvent(event), {
     claim, finish, execute: executeAction, appendLedger, addComment, latestComment, displayName,
+    loadPolicy, startExecution, finishExecution,
   });
   console.log('approval trigger', event?.issue?.key, JSON.stringify(outcome));
+}
+
+// Scheduled trigger (every five minutes): finish any action whose run was interrupted (see execution.ts).
+export async function recoverExecutionsScheduled() {
+  try {
+    const log = await recoverExecutions(
+      { stuckExecutions, claimForRecovery, ledgerRecordFor, execute: executeAction, appendLedger, finishExecution, saveKeyedResult },
+      new Date()
+    );
+    if (log.length > 0) console.log('recovery', log.join(' | ').slice(0, 1000));
+  } catch (error) {
+    console.log('recovery failed', String((error as Error)?.message ?? error).slice(0, 200));
+  }
 }

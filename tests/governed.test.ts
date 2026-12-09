@@ -42,12 +42,14 @@ describe('governedExecute', () => {
     const result = await governedExecute('approve_spend', SMALL_SPEND, CALLER, deps);
 
     expect(result).toMatchObject({ status: 'done', summary: 'spend recorded', ledgerRecord: 1 });
-    expect(deps.execute).toHaveBeenCalledWith('approve_spend', { vendor: 'Acme Cloud', amount_inr: 50000, purpose: 'licences' });
+    expect(deps.execute).toHaveBeenCalledWith('approve_spend', { vendor: 'Acme Cloud', amount_inr: 50000, purpose: 'licences' }, expect.any(String));
     expect(deps.createApproval).not.toHaveBeenCalled();
     expect(ledger).toHaveLength(1);
     expect(ledger[0]).toMatchObject({ decision: 'allowed', platform: 'mcp', agent: 'Claude (self-reported)', user: 'user-1' });
     expect(ledger[0].matched_rule).toContain('row 2');
     expect(JSON.parse(ledger[0].input)).toMatchObject({ amount_inr: 50000, reason: 'renewal' });
+    // The same request ID goes to the executor and into the ledger record, so the two can be matched.
+    expect(JSON.parse(ledger[0].input).request_id).toBe(vi.mocked(deps.execute).mock.calls[0][2]);
   });
 
   it('HIGH: does NOT run the action, opens an approval and reports pending', async () => {

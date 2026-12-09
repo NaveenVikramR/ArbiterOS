@@ -10,6 +10,8 @@ const STORED: PendingRequest = {
   caller: { platform: 'mcp', agent: 'Claude (self-reported)', user: 'user-1' },
   matchedRule: 'row 1: approve_spend | amount_inr > 100000 | HIGH | finance-lead',
   approverRole: 'finance-lead',
+  requestId: 'req-7',
+  requestHash: null, // a request stored before hashes existed; the hash tests set one
 };
 
 // A fake pending store that behaves like the real conditional UPDATE: only the first claim wins.
@@ -44,7 +46,7 @@ describe('handleStatusChange', () => {
     const outcome = await handleStatusChange(change('Approved'), deps);
 
     expect(outcome).toEqual({ handled: true, decision: 'approved', ledgerRecord: 11 });
-    expect(deps.execute).toHaveBeenCalledWith('approve_spend', STORED.input);
+    expect(deps.execute).toHaveBeenCalledWith('approve_spend', STORED.input, 'req-7');
     expect(ledger[0]).toMatchObject({
       decision: 'approved', approver: 'Priya (Finance) (finance-lead)', jira_key: 'AGENTGATE-7',
       input: STORED.inputJson, platform: 'mcp', agent: 'Claude (self-reported)',

@@ -1,6 +1,7 @@
 // What happens when someone moves an approval work item in Jira.
 //
-//   Approved -> run the STORED action (never anything typed into the ticket), comment the result
+//   Approved -> check the stored request is unchanged and the policy does not now block it,
+//               then run the STORED action (never anything typed into the ticket), comment the result
 //   Rejected -> do not run it, log the approver's comment as the reason
 //
 // Idempotency: before doing anything we "claim" the pending request with one conditional update
@@ -11,7 +12,11 @@
 // Like governed.ts, all Forge calls come in through `deps` so this file is plain, testable logic.
 
 import { ActionInput, ActionName } from '../actions/definitions';
-import { Caller, LedgerEntry } from '../governed';
+import { ExecutionDeps, runAndRecord } from '../execution';
+import { Caller } from '../governed';
+import { decide } from '../policy/matcher';
+import { Policy } from '../policy/parser';
+import { requestHash, shortHash } from './requestHash';
 
 export const APPROVAL_PROJECT_KEY = 'AGENTGATE';
 const APPROVED_STATUSES = ['approved'];
@@ -25,14 +30,17 @@ export interface PendingRequest {
   caller: Caller;
   matchedRule: string;
   approverRole: string;
+  requestId: string | null; // null for requests stored before request IDs existed
+  requestHash: string | null; // SHA-256 of { action, input, caller } when the item was created; null for older requests
 }
 
-export interface ApprovalDeps {
+// execute(), appendLedger() and the optional outbox come from ExecutionDeps.
+export interface ApprovalDeps extends ExecutionDeps {
   /** Atomically moves the request from 'pending' to 'processing'. Returns it only if THIS call won. */
   claim(jiraKey: string): Promise<PendingRequest | null>;
   finish(jiraKey: string, status: 'done' | 'rejected' | 'failed', result: string): Promise<void>;
-  execute(action: ActionName, input: ActionInput): Promise<string>;
-  appendLedger(entry: LedgerEntry): Promise<{ seq: number }>;
+  // The current policy, to re-decide before running. Optional: without it the recheck is skipped.
+  loadPolicy?(): Promise<Policy>;
   addComment(jiraKey: string, text: string): Promise<void>;
   latestComment(jiraKey: string, byAccountId: string): Promise<string | null>;
   displayName(accountId: string): Promise<string>;
@@ -47,7 +55,7 @@ export interface StatusChange {
 
 export type ApprovalOutcome =
   | { handled: false; why: string }
-  | { handled: true; decision: 'approved' | 'rejected'; ledgerRecord: number };
+  | { handled: true; decision: 'approved' | 'rejected' | 'denied' | 'failed'; ledgerRecord: number };
 
 /** Pulls the status change out of a Forge avi:jira:updated:issue event. Returns null if status did not change. */
 export function statusChangeFromEvent(event: any): StatusChange | null {
@@ -103,23 +111,55 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
     return { handled: true, decision: 'rejected', ledgerRecord: seq };
   }
 
-  // Approved: run exactly what was stored when the agent asked.
-  let outcome: string;
-  let finalStatus: 'done' | 'failed';
-  try {
-    outcome = await deps.execute(request.action, request.input);
-    finalStatus = 'done';
-  } catch (error) {
-    outcome = `execution failed: ${errorText(error)}`;
-    finalStatus = 'failed';
+  // Approved. Check 1: the stored request must be exactly what was put up for approval.
+  if (request.requestHash) {
+    const now = requestHash(request.action, request.input, request.caller);
+    if (now !== request.requestHash) {
+      const outcome = `not executed: the stored request changed after approval was requested ` +
+        `(fingerprint ${shortHash(request.requestHash)} then, ${shortHash(now)} now)`;
+      const { seq } = await deps.appendLedger({ ...base, decision: 'failed', outcome });
+      await deps.finish(request.jiraKey, 'failed', outcome);
+      await deps.addComment(change.issueKey, `ArbiterOS: approved by ${approverName}, but ${outcome}. Ledger record #${seq}.`);
+      return { handled: true, decision: 'failed', ledgerRecord: seq };
+    }
   }
-  const { seq } = await deps.appendLedger({ ...base, decision: 'approved', outcome });
-  await deps.finish(request.jiraKey, finalStatus, outcome);
+
+  // Check 2: re-decide under the current policy; the stricter decision wins. The request was HIGH and a
+  // person has approved it, so only a BLOCK can still stop it. If the policy can't be read, the fail-safe
+  // answer is HIGH, which this approval already satisfies, so it goes ahead.
+  if (deps.loadPolicy) {
+    let now: ReturnType<typeof decide> | null = null;
+    try {
+      now = decide(await deps.loadPolicy(), request.action, request.input);
+    } catch (error) {
+      console.log('policy recheck skipped', errorText(error));
+    }
+    if (now?.risk === 'BLOCK') {
+      const outcome = `not executed: approved in Jira, but the policy now blocks this action`;
+      const { seq } = await deps.appendLedger({ ...base, matched_rule: now.matchedRule, decision: 'denied', outcome });
+      await deps.finish(request.jiraKey, 'rejected', outcome);
+      await deps.addComment(change.issueKey,
+        `ArbiterOS: approved by ${approverName}, but the policy changed while this was waiting and now blocks it ` +
+        `(${now.matchedRule}). Nothing was executed. Ledger record #${seq}.`);
+      return { handled: true, decision: 'denied', ledgerRecord: seq };
+    }
+  }
+
+  // Run exactly what was stored, through the outbox (execution.ts), so it runs once and is always recorded.
+  const run = await runAndRecord(deps, {
+    requestId: request.requestId ?? `jira-${request.jiraKey}`,
+    action: request.action,
+    input: request.input,
+    entry: base,
+    successDecision: 'approved',
+    failureDecision: 'approved', // still an approved request; the outcome says the run failed
+  });
+  await deps.finish(request.jiraKey, run.ok ? 'done' : 'failed', run.outcome);
   await deps.addComment(
     change.issueKey,
-    finalStatus === 'done'
-      ? `ArbiterOS: approved by ${approverName} and executed. Result: ${outcome}. Ledger record #${seq}.`
-      : `ArbiterOS: approved by ${approverName}, but execution failed: ${outcome}. Ledger record #${seq}.`
+    run.ok
+      ? `ArbiterOS: approved by ${approverName} and executed. Result: ${run.outcome}. Ledger record #${run.seq}.`
+      : `ArbiterOS: approved by ${approverName}, but execution failed: ${run.outcome}. Ledger record #${run.seq}.`
   );
-  return { handled: true, decision: 'approved', ledgerRecord: seq };
+  return { handled: true, decision: 'approved', ledgerRecord: run.seq };
 }

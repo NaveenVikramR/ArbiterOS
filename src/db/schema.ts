@@ -84,7 +84,43 @@ const migrations = migrationRunner
        holder VARCHAR(64) NOT NULL,
        expires_at BIGINT NOT NULL
      )`
-  );
+  )
+  // Approvals bound to the exact request (approvals/requestHash.ts). Older rows keep NULL.
+  .enqueue('v007_pending_request_id', `ALTER TABLE pending_actions ADD COLUMN request_id VARCHAR(100) NULL`)
+  .enqueue('v008_pending_request_hash', `ALTER TABLE pending_actions ADD COLUMN request_hash VARCHAR(64) NULL`)
+  .enqueue(
+    // The outbox (execution.ts): one row per allowed action, written BEFORE it runs.
+    // status 'executing' -> 'done'. A row left in 'executing' is finished by the recovery job.
+    'v009_create_executions',
+    `CREATE TABLE IF NOT EXISTS executions (
+       request_id VARCHAR(100) PRIMARY KEY,
+       action VARCHAR(50) NOT NULL,
+       input_json TEXT NOT NULL,
+       entry_json TEXT NOT NULL,
+       success_decision VARCHAR(30) NOT NULL,
+       failure_decision VARCHAR(30) NOT NULL,
+       status VARCHAR(20) NOT NULL,
+       ledger_seq INT NULL,
+       started_at BIGINT NOT NULL
+     )`
+  )
+  .enqueue(
+    // Results of calls made with an idempotency_key, so a retry gets the first result back.
+    // result_json is NULL while the first call is still running.
+    'v010_create_idempotency',
+    `CREATE TABLE IF NOT EXISTS idempotency (
+       request_id VARCHAR(100) PRIMARY KEY,
+       result_json TEXT NULL,
+       created_at BIGINT NOT NULL
+     )`
+  )
+  // Each action's rows carry the request ID, unique, so running the same request twice adds nothing.
+  .enqueue('v011_vendors_request_id', `ALTER TABLE vendors ADD COLUMN request_id VARCHAR(100) NULL`)
+  .enqueue('v012_vendors_request_id_unique', `CREATE UNIQUE INDEX vendors_request_id ON vendors (request_id)`)
+  .enqueue('v013_spends_request_id', `ALTER TABLE spends ADD COLUMN request_id VARCHAR(100) NULL`)
+  .enqueue('v014_spends_request_id_unique', `CREATE UNIQUE INDEX spends_request_id ON spends (request_id)`)
+  .enqueue('v015_grants_request_id', `ALTER TABLE access_grants ADD COLUMN request_id VARCHAR(100) NULL`)
+  .enqueue('v016_grants_request_id_unique', `CREATE UNIQUE INDEX access_grants_request_id ON access_grants (request_id)`);
 
 let migrated = false;
 

@@ -111,6 +111,11 @@ modules:
           type: string
           required: false
           description: Name of the AI agent or client making this call, e.g. Claude
+        idempotency_key:
+          title: Idempotency key
+          type: string
+          required: false
+          description: Optional. Any unique text for this request; send the same key when retrying and the first result comes back instead of running twice
     - key: approve-spend
       name: approve_spend
       function: approve-spend-fn
@@ -144,6 +149,11 @@ modules:
           type: string
           required: false
           description: Name of the AI agent or client making this call, e.g. Claude
+        idempotency_key:
+          title: Idempotency key
+          type: string
+          required: false
+          description: Optional. Any unique text for this request; send the same key when retrying and the first result comes back instead of running twice
     - key: grant-system-access
       name: grant_system_access
       function: grant-system-access-fn
@@ -177,6 +187,11 @@ modules:
           type: string
           required: false
           description: Name of the AI agent or client making this call, e.g. Claude
+        idempotency_key:
+          title: Idempotency key
+          type: string
+          required: false
+          description: Optional. Any unique text for this request; send the same key when retrying and the first result comes back instead of running twice
     - key: publish-vendor-page
       name: publish_vendor_page
       function: publish-vendor-page-fn
@@ -200,6 +215,11 @@ modules:
           type: string
           required: false
           description: Name of the AI agent or client making this call, e.g. Claude
+        idempotency_key:
+          title: Idempotency key
+          type: string
+          required: false
+          description: Optional. Any unique text for this request; send the same key when retrying and the first result comes back instead of running twice
 
     - key: query-ledger
       name: query_ledger
@@ -275,6 +295,10 @@ modules:
     - key: anchor-ledger-hourly
       function: anchor-ledger-fn
       interval: hour
+    # Every five minutes: finish any action whose run was interrupted by a crash (see src/execution.ts).
+    - key: recover-executions
+      function: recover-executions-fn
+      interval: fiveMinute
 
   jira:globalPage:
     - key: agentgate-page
@@ -309,6 +333,8 @@ modules:
       handler: index.uiResolver
     - key: anchor-ledger-fn
       handler: index.anchorLedgerScheduled
+    - key: recover-executions-fn
+      handler: index.recoverExecutionsScheduled
 
 resources:
   - key: admin-page

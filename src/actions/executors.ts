@@ -1,5 +1,9 @@
 // What each action actually does once it is allowed (LOW, or later after approval).
 // "Executing" is deliberately simple: rows in Forge SQL, plus a Confluence page for publish_vendor_page.
+//
+// Each row stores the request ID it was written for, under a unique index. Running the same request
+// again (a retry, or the recovery job after a crash) finds that row and adds nothing.
+// publish_vendor_page needs no key: it rewrites the same page, so running it twice gives the same result.
 
 import { sql } from '@forge/sql';
 import { ensureSchema } from '../db/schema';
@@ -24,32 +28,60 @@ async function findVendor(name: string): Promise<VendorRow> {
   return vendor;
 }
 
-async function createVendor(input: ActionInput): Promise<string> {
+type KeyedTable = 'vendors' | 'spends' | 'access_grants'; // fixed names, never from input
+
+/** Has this request already written its row? */
+async function alreadyDone(table: KeyedTable, requestId: string | null): Promise<boolean> {
+  if (!requestId) return false;
+  const result = await sql.prepare(`SELECT id FROM ${table} WHERE request_id = ?`).bindParams(requestId).execute();
+  return result.rows.length > 0;
+}
+
+/** Runs the INSERT; if it hits the unique request ID because a parallel run got there first, that counts as done. */
+async function insertOnce(table: KeyedTable, requestId: string | null, insert: () => Promise<unknown>): Promise<'inserted' | 'already'> {
+  try {
+    await insert();
+    return 'inserted';
+  } catch (error) {
+    if (await alreadyDone(table, requestId)) return 'already';
+    throw error;
+  }
+}
+
+const AGAIN = ' (already done for this request; nothing added)';
+
+async function createVendor(input: ActionInput, requestId: string | null): Promise<string> {
+  const summary = `Vendor ${input.name} created (${input.category}, ${input.country}, data access: ${input.data_access_level})`;
+  if (await alreadyDone('vendors', requestId)) return summary + AGAIN;
   const existing = await sql.prepare('SELECT id FROM vendors WHERE LOWER(name) = LOWER(?)').bindParams(input.name).execute();
   if (existing.rows.length > 0) throw new Error(`vendor "${input.name}" already exists`);
-  await sql
-    .prepare('INSERT INTO vendors (name, category, country, contact, data_access_level, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .bindParams(input.name, input.category, input.country, input.contact, input.data_access_level, new Date().toISOString())
-    .execute();
-  return `Vendor ${input.name} created (${input.category}, ${input.country}, data access: ${input.data_access_level})`;
+  const done = await insertOnce('vendors', requestId, () => sql
+    .prepare('INSERT INTO vendors (name, category, country, contact, data_access_level, created_at, request_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bindParams(input.name, input.category, input.country, input.contact, input.data_access_level, new Date().toISOString(), requestId)
+    .execute());
+  return done === 'already' ? summary + AGAIN : summary;
 }
 
-async function approveSpend(input: ActionInput): Promise<string> {
+async function approveSpend(input: ActionInput, requestId: string | null): Promise<string> {
   const vendor = await findVendor(String(input.vendor));
-  await sql
-    .prepare('INSERT INTO spends (vendor, amount_inr, purpose, created_at) VALUES (?, ?, ?, ?)')
-    .bindParams(vendor.name, input.amount_inr, input.purpose, new Date().toISOString())
-    .execute();
-  return `Spend of ${formatInr(Number(input.amount_inr))} approved for ${vendor.name} (${input.purpose})`;
+  const summary = `Spend of ${formatInr(Number(input.amount_inr))} approved for ${vendor.name} (${input.purpose})`;
+  if (await alreadyDone('spends', requestId)) return summary + AGAIN;
+  const done = await insertOnce('spends', requestId, () => sql
+    .prepare('INSERT INTO spends (vendor, amount_inr, purpose, created_at, request_id) VALUES (?, ?, ?, ?, ?)')
+    .bindParams(vendor.name, input.amount_inr, input.purpose, new Date().toISOString(), requestId)
+    .execute());
+  return done === 'already' ? summary + AGAIN : summary;
 }
 
-async function grantSystemAccess(input: ActionInput): Promise<string> {
+async function grantSystemAccess(input: ActionInput, requestId: string | null): Promise<string> {
   const vendor = await findVendor(String(input.vendor));
-  await sql
-    .prepare('INSERT INTO access_grants (vendor, system_name, access_level, created_at) VALUES (?, ?, ?, ?)')
-    .bindParams(vendor.name, input.system, input.access_level, new Date().toISOString())
-    .execute();
-  return `${vendor.name} granted ${input.access_level} access to ${input.system}`;
+  const summary = `${vendor.name} granted ${input.access_level} access to ${input.system}`;
+  if (await alreadyDone('access_grants', requestId)) return summary + AGAIN;
+  const done = await insertOnce('access_grants', requestId, () => sql
+    .prepare('INSERT INTO access_grants (vendor, system_name, access_level, created_at, request_id) VALUES (?, ?, ?, ?, ?)')
+    .bindParams(vendor.name, input.system, input.access_level, new Date().toISOString(), requestId)
+    .execute());
+  return done === 'already' ? summary + AGAIN : summary;
 }
 
 function escapeHtml(text: string): string {
@@ -91,15 +123,16 @@ ${grantRows ? `<table><tbody><tr><th>System</th><th>Access</th><th>Date</th></tr
   return `Confluence page "${title}" ${existing ? 'updated' : 'published'}${page.url ? `: ${page.url}` : ''}`;
 }
 
-export async function executeAction(action: ActionName, input: ActionInput): Promise<string> {
+export async function executeAction(action: ActionName, input: ActionInput, requestId?: string): Promise<string> {
   await ensureSchema();
+  const key = requestId ?? null;
   switch (action) {
     case 'create_vendor':
-      return createVendor(input);
+      return createVendor(input, key);
     case 'approve_spend':
-      return approveSpend(input);
+      return approveSpend(input, key);
     case 'grant_system_access':
-      return grantSystemAccess(input);
+      return grantSystemAccess(input, key);
     case 'publish_vendor_page':
       return publishVendorPage(input);
   }

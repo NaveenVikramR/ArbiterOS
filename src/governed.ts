@@ -1,12 +1,18 @@
 // governedExecute: the one gate every agent action goes through.
 //
+//   same idempotency_key as before? -> return the first result, run nothing
 //   validate input -> policy decision (+ split-spend check) -> LOW: run it | HIGH: ask for approval | BLOCK: deny
 //   -> write exactly one ledger record -> tell the agent what really happened
+//
+// Every call gets a request ID. It goes into the ledger record's input, the stored approval request and
+// the rows the action writes, so a LOW action or an approved one runs at most once (see execution.ts).
 //
 // Everything that talks to Forge (policy page, database, Jira) is passed in as `deps`,
 // so this file is plain logic and the tests can call it directly.
 
+import { createHash, randomUUID } from 'crypto';
 import { ActionInput, ActionName, validateInput } from './actions/definitions';
+import { ExecutionDeps, runAndRecord } from './execution';
 import { decide, Decision, FAILSAFE_APPROVER } from './policy/matcher';
 import { Policy } from './policy/parser';
 import { canonicalJson, LedgerRecord } from './ledger/hash';
@@ -36,28 +42,44 @@ export interface ApprovalRequest {
   action: ActionName;
   input: ActionInput;
   inputJson: string; // same text as the ledger's input field, so later records match exactly
+  requestId: string;
   caller: Caller;
   decision: Decision;
   reason: string;
 }
 
-export interface GovernedDeps {
+// Remembers the result of each call made with an idempotency_key, so a retry gets the same answer.
+export interface IdempotencyStore {
+  begin(requestId: string): Promise<{ state: 'new' } | { state: 'busy' } | { state: 'done'; result: GovernedResult }>;
+  save(requestId: string, result: GovernedResult): Promise<void>;
+}
+
+// execute(), appendLedger() and the optional outbox (startExecution / finishExecution) come from ExecutionDeps.
+export interface GovernedDeps extends ExecutionDeps {
   loadPolicy(): Promise<Policy>; // throws if the policy page cannot be read
-  execute(action: ActionName, input: ActionInput): Promise<string>; // returns a short summary of what was done
   createApproval(request: ApprovalRequest): Promise<{ jiraKey: string }>;
-  appendLedger(entry: LedgerEntry): Promise<{ seq: number }>;
   // Past ledger records, for the split-spend check. Optional: without it the check is skipped.
   loadHistory?(): Promise<LedgerRecord[]>;
   // Short lock per vendor, so two spends for the same vendor are checked one after the other.
   // Returns a function that releases the lock, or null if another spend kept it busy too long.
   lockVendor?(vendor: string): Promise<(() => Promise<void>) | null>;
+  idempotency?: IdempotencyStore;
 }
 
 export type GovernedResult =
   | { status: 'done'; summary: string; ledgerRecord: number; matchedRule: string }
   | { status: 'pending_approval'; jiraKey: string; approver: string; ledgerRecord: number; matchedRule: string }
   | { status: 'denied'; ledgerRecord: number; matchedRule: string }
-  | { status: 'failed'; error: string; ledgerRecord: number };
+  | { status: 'failed'; error: string; ledgerRecord: number }
+  // A call with the same idempotency_key is still running (or was interrupted and is being recovered).
+  | { status: 'in_progress'; requestId: string };
+
+/** The request ID for a call with an idempotency_key: the same user, action and key always give the same ID. */
+export function keyedRequestId(user: string, action: string, key: string): string {
+  return `k-${createHash('sha256').update(`${user}
+${action}
+${key}`).digest('hex').slice(0, 40)}`;
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -68,6 +90,37 @@ export async function governedExecute(
   rawInput: ActionInput,
   caller: Caller,
   deps: GovernedDeps
+): Promise<GovernedResult & { repeated?: boolean }> {
+  const key = String(rawInput.idempotency_key ?? '').trim();
+  const requestId = key ? keyedRequestId(caller.user, action, key) : randomUUID();
+  if (!key || !deps.idempotency) return decideAndAct(action, rawInput, caller, deps, requestId);
+
+  // 0. A retry with the same key gets the first result back; nothing runs again and nothing new is logged.
+  let seen: Awaited<ReturnType<IdempotencyStore['begin']>>;
+  try {
+    seen = await deps.idempotency.begin(requestId);
+  } catch (error) {
+    const outcome = `could not check the idempotency_key (${errorText(error)}), so nothing was done`;
+    const { seq } = await deps.appendLedger({
+      platform: caller.platform, agent: caller.agent, user: caller.user, action, input: canonicalJson(rawInput),
+      matched_rule: '-', decision: 'failed', approver: '-', outcome, jira_key: '-',
+    });
+    return { status: 'failed', error: outcome, ledgerRecord: seq };
+  }
+  if (seen.state === 'done') return { ...seen.result, repeated: true };
+  if (seen.state === 'busy') return { status: 'in_progress', requestId };
+
+  const result = await decideAndAct(action, rawInput, caller, deps, requestId);
+  await deps.idempotency.save(requestId, result).catch((error) => console.log('idempotency save failed', errorText(error)));
+  return result;
+}
+
+async function decideAndAct(
+  action: ActionName,
+  rawInput: ActionInput,
+  caller: Caller,
+  deps: GovernedDeps,
+  requestId: string
 ): Promise<GovernedResult> {
   const reason = String(rawInput.reason ?? '').trim();
   const base = { platform: caller.platform, agent: caller.agent, user: caller.user, action };
@@ -83,7 +136,7 @@ export async function governedExecute(
     });
     return { status: 'failed', error: outcome, ledgerRecord: seq };
   }
-  const inputJson = canonicalJson({ ...input, reason: reason || undefined });
+  const inputJson = canonicalJson({ ...input, reason: reason || undefined, request_id: requestId });
 
   // 2. Decide. If the policy page cannot be read, fail safe: needs approval.
   let decision: Decision;
@@ -142,7 +195,7 @@ export async function governedExecute(
     if (decision.risk === 'HIGH') {
       const approver = decision.approver ?? FAILSAFE_APPROVER;
       try {
-        const { jiraKey } = await deps.createApproval({ action, input, inputJson, caller, decision, reason });
+        const { jiraKey } = await deps.createApproval({ action, input, inputJson, requestId, caller, decision, reason });
         const { seq } = await deps.appendLedger({
           ...base, ...ruleFields, decision: 'pending_approval', approver, outcome: 'waiting for approval', jira_key: jiraKey,
         });
@@ -154,17 +207,14 @@ export async function governedExecute(
       }
     }
 
-    // 3c. LOW: run it now.
-    try {
-      const summary = await deps.execute(action, input);
-      const { seq } = await deps.appendLedger({
-        ...base, ...ruleFields, decision: 'allowed', approver: '-', outcome: summary, jira_key: '-',
-      });
-      return { status: 'done', summary, ledgerRecord: seq, matchedRule: decision.matchedRule };
-    } catch (error) {
-      const outcome = `execution failed: ${errorText(error)}`;
-      const { seq } = await deps.appendLedger({ ...base, ...ruleFields, decision: 'failed', approver: '-', outcome, jira_key: '-' });
-      return { status: 'failed', error: outcome, ledgerRecord: seq };
-    }
+    // 3c. LOW: run it now, through the outbox (execution.ts), so it runs once and is always recorded.
+    const run = await runAndRecord(deps, {
+      requestId, action, input,
+      entry: { ...base, ...ruleFields, approver: '-', jira_key: '-' },
+      successDecision: 'allowed', failureDecision: 'failed',
+    });
+    return run.ok
+      ? { status: 'done', summary: run.outcome, ledgerRecord: run.seq, matchedRule: decision.matchedRule }
+      : { status: 'failed', error: run.outcome, ledgerRecord: run.seq };
   }
 }
