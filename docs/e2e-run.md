@@ -61,7 +61,7 @@ Also found: Rovo's model declined "rewrite record 12" (it reported the tool as u
 it), while a plain "tamper" request still worked. The rewrite simulation therefore lives on the admin page
 (development only) instead of in the Rovo action.
 
-## Split-spend check and policy replay (2026-12-09, development 6.11.0)
+## Split-spend check and policy replay (2026-12-09, development 6.11.0; deployed to production 2.4.0)
 
 | # | What was done | Expected | Result |
 |---|---|---|---|
