@@ -83,6 +83,10 @@ On first use the app creates a page called **ArbiterOS Policy** with a sample ta
   row, that row decides: two ₹99,000 spends to one vendor give ₹1,98,000, so the second one goes to the finance
   lead, and the ledger says why. It only ever makes a decision stricter, and the limit still comes from the
   table. If the history can't be read, the spend is HIGH.
+  Two spends sent at the same moment can't both slip through: the gate takes a short lock on the vendor
+  ([src/db/spendLock.ts](src/db/spendLock.ts), a row keyed by vendor name) before reading the history and holds
+  it until the ledger record is written, so the second spend waits and sees the first. If the lock stays busy
+  for about 3 seconds, or can't be taken, the spend is HIGH. A crashed call's lock expires after a minute.
 - **Policy replay** ([src/policy/replay.ts](src/policy/replay.ts)): runs every past first decision in the
   ledger through the current table (split-spend check included) and lists the ones that would come out
   differently, e.g. *"1 of 17 past decisions would come out differently"*. It only reads the ledger.
@@ -206,7 +210,7 @@ stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app
 ## Development
 
 ```bash
-npm test          # 80 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, ledger, anchors, auditor, UI data
+npm test          # 84 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, ledger, anchors, auditor, UI data
 npm run typecheck
 npm run lint      # forge lint
 ```
