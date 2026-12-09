@@ -5,7 +5,9 @@
 AI agents can now act inside Jira and Confluence, both from Rovo and from outside clients such as Claude
 over MCP. ArbiterOS puts one gate in front of those actions:
 
-- **Policy as a Confluence page.** Rules live in a plain table that anyone can read and edit. No code, no redeploy.
+- **Policy as a Confluence page, changed under a two-person rule.** Rules live in a plain table that anyone can
+  read. Changes are made on a draft page, dry-run against past decisions, and go live only when someone who
+  didn't edit them approves the publish in Jira. Every decision names the policy version that made it.
 - **Risky actions wait for a human.** A HIGH-risk call creates a Jira approval item and does nothing until
   someone moves it to *Approved*. Then the stored action runs exactly once.
 - **Every decision is recorded** in a hash-chained ledger. If someone edits a record directly in the database,
@@ -23,7 +25,7 @@ The demo scenario is vendor onboarding with fake vendors (Acme Cloud, Nimbus Ana
 flowchart LR
     R[Rovo agent] --> G
     M[Claude / any MCP client] --> G
-    G{governedExecute} -->|reads| P[(Policy page<br/>Confluence)]
+    G{governedExecute} -->|reads| P[(Published policy version<br/>from the Confluence draft)]
     G -->|LOW| X[Run action now]
     G -->|HIGH| J[Create Jira approval item<br/>store the request]
     G -->|BLOCK| D[Deny]
@@ -56,7 +58,8 @@ which client it came from, so the optional `agent_name` input is stored as *self
 verified identity. The user is always the Atlassian account behind the call.
 
 ### 2. Policy as a Confluence page
-On first use the app creates a page called **ArbiterOS Policy** with a sample table:
+On first use the app creates a page called **ArbiterOS Policy** with a sample table (how changes to it are
+made is under *Policy lifecycle* below):
 
 | Action | Condition | Risk | Approver |
 |---|---|---|---|
@@ -74,9 +77,9 @@ On first use the app creates a page called **ArbiterOS Policy** with a sample ta
   text compares case-insensitively.
 - Rules are checked top to bottom and **the first match wins**. `*` is the catch-all.
 - **Fail-safe:** a row that can't be read (unknown action, bad operator, HIGH without an approver…) makes
-  that action HIGH; it never silently lets calls through. If the page itself can't be read, every action is HIGH.
+  that action HIGH; it never silently lets calls through. If the policy can't be loaded, every action is HIGH.
 - The parser is deterministic and has no AI in it ([src/policy/parser.ts](src/policy/parser.ts)).
-  The policy is cached for 10 seconds, so edits take effect almost at once.
+  The live policy is cached for 10 seconds, so a publish takes effect almost at once.
 - **Split-spend check** ([src/policy/splitSpend.ts](src/policy/splitSpend.ts)): one large spend broken into
   small ones. For a spend the table marks LOW, the gate adds up that vendor's spends from the last 24 hours that
   ran *without* approval, and runs the combined amount through the same table. If the total matches a stricter
@@ -90,6 +93,30 @@ On first use the app creates a page called **ArbiterOS Policy** with a sample ta
 - **Policy replay** ([src/policy/replay.ts](src/policy/replay.ts)): runs every past first decision in the
   ledger through the current table (split-spend check included) and lists the ones that would come out
   differently, e.g. *"1 of 17 past decisions would come out differently"*. It only reads the ledger.
+
+### Policy lifecycle: draft, dry run, two-person publish, versions
+Editing the live rules directly would let one person change what agents may do. So
+([src/policy/lifecycle.ts](src/policy/lifecycle.ts), [src/policy/publishFlow.ts](src/policy/publishFlow.ts)):
+
+1. **Draft page.** People edit **ArbiterOS Policy (Draft)**. The gate never reads it.
+2. **Dry run.** On the admin page, *Dry run the draft against past decisions* replays every past decision
+   through the draft (replay, above) and sums it up, e.g. *"1 past spend would now run without approval,
+   3 past spends would now need approval (4 of 23 past decisions change)"*.
+3. **Two-person publish.** *Request publish* snapshots the draft table, stores its SHA-256 hash and the
+   account IDs of everyone who saved the draft since the last publish (from the page's version history), and
+   opens a Jira item with the dry run on it. If the person who requested it, or anyone who edited the draft,
+   moves it to *Approved*, the app refuses, records `denied` and leaves the request waiting for someone
+   else. When a different person approves, the app checks the snapshot still matches its hash and stores it as
+   the next version.
+4. **Versioned, hashed policy.** Published versions live in Forge SQL (`policy_versions`: number, rows,
+   hash, who requested and approved it, the Jira key). The gate decides from the highest version, and every
+   ledger record carries `policy_version` and `policy_hash`, so any decision reads as *"decided under v7, row
+   3"*. The **ArbiterOS Policy** page becomes a copy the app rewrites on each publish; edits made there are
+   ignored. On an install that predates versions, the existing table is imported as v1 on first use, so the
+   rules in force don't change. Records written before versions have no such fields and hash exactly as before.
+5. **Shadow mode (optional).** For 24 hours the draft is decided next to the live policy on every real call.
+   It never changes a decision; where the two disagree, the record's matched rule gets a note such as
+   *"· shadow: the draft (dad8a904ce17) would decide HIGH by row 1 …"*, and the Policy tab lists those calls.
 
 ### 3. Human approval in Jira
 A HIGH call creates a work item in the **AGENTGATE** Jira space. The item names the approver role, the agent,
@@ -173,8 +200,8 @@ Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spen
   **Demo tools** can edit a record without fixing its hash, simulate a full rewrite with recomputed hashes,
   and restore it.
 - **Pending approvals:** items waiting in Jira, linked to the work items.
-- **Policy:** the rules as the app actually parsed them, plus any rows it could not read, and **Replay the
-  policy against past decisions**.
+- **Policy:** the live version (number, hash, who published and approved it) and its rules as the app parsed
+  them; the draft with **Dry run** and **Request publish**; shadow mode; and the list of published versions.
 
 ---
 
@@ -209,7 +236,8 @@ The app declares Jira as required and Confluence as optional (`app.compatibility
 3. **Connect an MCP client** to `https://mcp.atlassian.com/forge/<your-app-id>`.
    In a development install the tool names end with the environment, e.g. `…_development`.
 4. The **ArbiterOS Policy** page is created automatically in your first global Confluence space the first
-   time an action runs. Edit its table to change the rules.
+   time an action runs, and imported as policy v1. To change the rules, edit **ArbiterOS Policy (Draft)**, then
+   dry-run and request a publish on the admin page. Approving a publish needs a second person on the site.
 
 **Try it** in Rovo chat by picking the *ArbiterOS* agent:
 - "Onboard Acme Cloud as a cloud hosting vendor in India, internal data access": LOW, runs now.
@@ -239,7 +267,7 @@ stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app
 ## Development
 
 ```bash
-npm test          # 97 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, exactly-once and recovery, ledger, anchors, auditor, UI data
+npm test          # 112 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, exactly-once and recovery, policy lifecycle, ledger, anchors, auditor, UI data
 npm run typecheck
 npm run lint      # forge lint
 ```
@@ -275,6 +303,11 @@ docs/day1-findings.md  platform checks and design decisions, with evidence
 - **MCP agent names are self-reported.** The ledger labels them that way.
 - **Single site.** Multi-product (`app.compatibility`) apps are a Forge preview feature, limited to one site.
 - The policy must be the **first table** on the policy page.
+- **Policy lifecycle edges.** A publish needs two people on the site, so a one-person demo can show the
+  refusal but not a successful publish. Editors come from the draft page's newest 100 versions. A refused
+  approval leaves the Jira item in *Approved* while the request still waits; it has to be moved back. Shadow
+  mode compares the policy table only, without the split-spend check. Starting shadow mode needs no approval,
+  because it never changes a decision.
 - **Exactly-once has edges.** A crash after the Jira item is created but before the call finishes can leave an
   item with no ledger record. Approval requests stored before request hashes existed skip the hash check. An
   `idempotency_key` reused with different inputs returns the first call's result rather than an error.

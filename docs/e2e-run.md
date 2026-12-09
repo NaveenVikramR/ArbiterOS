@@ -91,5 +91,25 @@ Not run live: an `idempotency_key` retry (this MCP client had the tool list from
 approving AGENTGATE-11, and a real crash. Those paths are covered by unit tests, including a simulated crash
 after the action ran that ends with one action and one ledger record.
 
+## Policy lifecycle (2026-12-09, development 6.14.0 to 6.16.0)
+
+| # | What was done | Expected | Result |
+|---|---|---|---|
+| 36 | First call after deploy (MCP ₹70,000 Acme Cloud) | Old table imported as v1; record names it | Record #28 has `policy: v1 (3a48daee3792)` (it went to approval by the split-spend check); Policy tab shows v1 "imported from the policy page"; draft page created |
+| 37 | Draft row 1 changed to `amount_inr > 50000`; *Dry run* | Summary of what changes | "1 past spend would now run without approval, 2 past spends would now need approval (3 of 22 past decisions change)" with #12, #22, #24 |
+| 38 | *Start shadow mode*; MCP ₹60,000 Acme Cloud | Runs under v1; ledger notes the draft disagrees | Done, record #29: "row 2 … LOW · shadow: the draft (dad8a904ce17) would decide HIGH by row 1 …" |
+| 39 | *Request publish* | Jira item with the dry run and hash | AGENTGATE-13 "Policy change: publish the draft as version 2", hash dad8a904ce17, 4 changes listed; record #30 `publish_policy` pending |
+| 40 | The requester moves AGENTGATE-13 to Approved | Refused by the two-person rule; still v1 | Comment "can't approve this publish because they requested this publish"; record #31 `denied`; live policy still v1 |
+| 41 | verify_ledger | Old records without policy fields still verify | "all 31 records verified" |
+
+First run on the Policy tab failed with "Unknown SQL execution error": Forge SQL doesn't accept `LIMIT ?` as a
+bound parameter. Fixed in 6.15.0 by writing the checked number into the query.
+
+Not run live: a successful publish. It needs a second person on the site. Unit tests cover it, including a
+duplicate trigger, a rejection, and a snapshot changed in the database.
+
+Left on the demo site: AGENTGATE-13 waiting (in Approved, refused), shadow mode on until 2026-12-10 17:31 UTC,
+and the draft's row 1 at `amount_inr > 50000`.
+
 ## Not covered here
 - AGENTGATE-3 (Payroll admin) is left pending on purpose for the demo.

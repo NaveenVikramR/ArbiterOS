@@ -19,8 +19,12 @@ ArbiterOS puts one gate in front of agent actions. The demo is vendor onboarding
 in rupees) with four actions: create a vendor, approve spend, grant system access, publish a vendor page.
 
 - **Policy is a Confluence table** (`Action | Condition | Risk | Approver`). LOW runs immediately, HIGH waits
-  for a person, BLOCK is refused. Edits apply on the next call, with no deploy. A row the parser can't read
-  makes that action HIGH, never silently allowed.
+  for a person, BLOCK is refused. A row the parser can't read makes that action HIGH, never silently allowed.
+- **Policy changes need two people.** Rules are edited on a draft page and dry-run against every past
+  decision ("1 past spend would now run without approval, 3 would now need approval"). Publishing opens a
+  Jira item that the requester and the draft's editors cannot approve. Each published version is numbered
+  and hashed, and every ledger record names the version that decided it. An optional shadow mode runs the
+  draft next to the live policy for a day and notes every disagreement.
 - **HIGH means a Jira approval item.** The agent is told plainly that nothing has happened yet and gets the
   key. When the approver moves the item to *Approved*, the stored request runs **exactly once** and the
   result is commented back. *Rejected* keeps the approver's comment as the reason. The item shows a SHA-256
@@ -51,7 +55,7 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Forge SQL** for the ledger and pending approvals; **Jira trigger** (`avi:jira:updated:issue`) for decisions;
   **UI Kit** for the admin page.
 - **TypeScript** in small modules: policy parser, matcher, gate, approvals, ledger. The logic takes its
-  dependencies as parameters, so 97 unit tests run without Forge.
+  dependencies as parameters, so 112 unit tests run without Forge.
 - No AI in the decision path: the policy parser is deterministic, and SHA-256 comes from Node's `crypto`.
   The app makes no external calls and qualifies for **Runs on Atlassian**.
 
