@@ -102,6 +102,35 @@ the platform, the agent's stated reason and the matched rule.
 - **Runs at most once.** The trigger first "claims" the request with a single conditional update
   (`… SET status='processing' WHERE jira_key=? AND status='pending'`) and only continues if it changed
   exactly one row. Duplicate trigger deliveries, or moving the item back and approving it again, do nothing.
+- **Bound to the exact request** ([src/approvals/requestHash.ts](src/approvals/requestHash.ts)). When the item
+  is created, the app stores `request_hash = SHA-256(canonical JSON of {action, input, caller})` and shows its
+  first 12 characters on the item as the *Request fingerprint*. On approval it recomputes the hash from the
+  stored request and refuses to run if they differ, so editing the stored request in the database between
+  request and approval is caught. Requests stored before this check existed have no hash and skip it.
+- **The policy is checked again on approval.** If the table changed while the item waited and now says BLOCK,
+  nothing runs and the ledger records `denied`. A HIGH or LOW answer, or a policy page that can't be read
+  (fail-safe HIGH), lets the approved request run: a person has already approved it.
+
+### Exactly once, even after a crash
+Every call gets a **request ID**, written into the ledger record's input as `request_id`. An approval's
+pending record and its later approved record carry the same ID.
+
+Allowed actions (LOW, or approved) run through an **outbox** ([src/execution.ts](src/execution.ts)):
+
+1. Write an intent row in `executions`: request R is *executing*.
+2. Run the action. Spends, vendors and access grants store R under a unique index, so running R again adds
+   nothing; publishing a vendor page rewrites the same page.
+3. Write the ledger record.
+4. Mark the intent *done*.
+
+A crash between 1 and 4 leaves the intent *executing*. Every five minutes a scheduled trigger takes each intent
+that has been *executing* for over two minutes (with a conditional update, so two runs can't take the same one),
+looks for its ledger record by request ID, re-runs the action if the record is missing (a no-op if it had run),
+writes the record with the note *recorded by the recovery job*, and marks it done.
+
+**Retries from MCP clients.** Each action accepts an optional `idempotency_key`. The same user, action and key
+always map to the same request ID; a retry returns the first call's result (marked `repeated`) instead of
+running again, and gets `in_progress` while the first call is still running.
 
 ### 4. Tamper-evident ledger and auditor
 Each record stores the hash of the record before it:
@@ -210,7 +239,7 @@ stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app
 ## Development
 
 ```bash
-npm test          # 84 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, ledger, anchors, auditor, UI data
+npm test          # 97 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, exactly-once and recovery, ledger, anchors, auditor, UI data
 npm run typecheck
 npm run lint      # forge lint
 ```
@@ -246,6 +275,9 @@ docs/day1-findings.md  platform checks and design decisions, with evidence
 - **MCP agent names are self-reported.** The ledger labels them that way.
 - **Single site.** Multi-product (`app.compatibility`) apps are a Forge preview feature, limited to one site.
 - The policy must be the **first table** on the policy page.
+- **Exactly-once has edges.** A crash after the Jira item is created but before the call finishes can leave an
+  item with no ledger record. Approval requests stored before request hashes existed skip the hash check. An
+  `idempotency_key` reused with different inputs returns the first call's result rather than an error.
 - **Split-spend window and replay are simple.** The window is a fixed 24 hours, vendors match by name
   (case-insensitive), and each spend call reads the whole ledger, which is fine at demo scale. Policy edits apply
   on save, so replay shows the effect of a change after it is live, not before.

@@ -79,5 +79,17 @@ The records are 2.8 seconds apart, so this run shows the lock table working on t
 prove the two calls overlapped. The overlap itself is covered by a unit test that runs both calls at once: without
 the lock both go through, with it the second goes for approval.
 
+## Approvals bound to the request, and exactly-once execution (2026-12-09, development 6.13.0)
+
+| # | What was done | Expected | Result |
+|---|---|---|---|
+| 33 | MCP approve_spend ₹2,500 for Acme Cloud | LOW, runs through the outbox; migrations v007 to v016 apply | Done, record #26; its input carries `request_id` |
+| 34 | MCP approve_spend ₹1,80,000 for Acme Cloud | HIGH; the item shows the request fingerprint | Pending, AGENTGATE-11, record #27; the item shows "Request fingerprint: 90d83e6634b7 (SHA-256 of the stored request, checked again before it runs)" |
+| 35 | verify_ledger over MCP | Intact; request IDs don't affect the chain | "all 27 records verified" |
+
+Not run live: an `idempotency_key` retry (this MCP client had the tool list from before the new input existed),
+approving AGENTGATE-11, and a real crash. Those paths are covered by unit tests, including a simulated crash
+after the action ran that ends with one action and one ledger record.
+
 ## Not covered here
 - AGENTGATE-3 (Payroll admin) is left pending on purpose for the demo.

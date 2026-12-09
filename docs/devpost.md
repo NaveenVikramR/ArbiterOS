@@ -23,7 +23,12 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
   makes that action HIGH, never silently allowed.
 - **HIGH means a Jira approval item.** The agent is told plainly that nothing has happened yet and gets the
   key. When the approver moves the item to *Approved*, the stored request runs **exactly once** and the
-  result is commented back. *Rejected* keeps the approver's comment as the reason.
+  result is commented back. *Rejected* keeps the approver's comment as the reason. The item shows a SHA-256
+  fingerprint of the stored request; on approval the app checks it again, and re-checks the policy, before
+  anything runs.
+- **Exactly once, even after a crash.** Allowed actions write an intent before they run and are keyed by a
+  request ID, so a recovery job can finish an interrupted run without doing it twice. MCP clients can send an
+  `idempotency_key` and get the first result back on a retry.
 - **Rovo and MCP share the same gate.** Each action is defined once and exposed both to the Rovo agent and as
   an MCP tool, so an outside agent can't bypass the policy.
 - **Every decision is recorded in a hash-chained ledger.** The same agent can audit it ("Is the trail intact?
@@ -46,7 +51,7 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Forge SQL** for the ledger and pending approvals; **Jira trigger** (`avi:jira:updated:issue`) for decisions;
   **UI Kit** for the admin page.
 - **TypeScript** in small modules: policy parser, matcher, gate, approvals, ledger. The logic takes its
-  dependencies as parameters, so 84 unit tests run without Forge.
+  dependencies as parameters, so 97 unit tests run without Forge.
 - No AI in the decision path: the policy parser is deterministic, and SHA-256 comes from Node's `crypto`.
   The app makes no external calls and qualifies for **Runs on Atlassian**.
 
