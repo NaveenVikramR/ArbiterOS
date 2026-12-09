@@ -10,13 +10,14 @@ import { governedExecute, GovernedDeps, GovernedResult } from './governed';
 import { filterRecords, toAuditView } from './ledger/audit';
 import { anchorNow, verifyAll } from './ledger/anchorPage';
 import { appendLedger, readLedger } from './ledger/store';
+import { lockVendor } from './db/spendLock';
 import { runTamper } from './ledger/tamper';
 import { loadPolicy } from './policy/source';
 
 // Backend for the admin page (src/frontend/index.tsx).
 export { handler as uiResolver } from './ui/resolver';
 
-const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger, loadHistory: readLedger };
+const deps: GovernedDeps = { loadPolicy, execute: executeAction, createApproval, appendLedger, loadHistory: readLedger, lockVendor };
 
 // What the agent reads back. The message says plainly what did and did not happen.
 function toAgentReply(action: ActionName, input: Record<string, unknown>, result: GovernedResult) {

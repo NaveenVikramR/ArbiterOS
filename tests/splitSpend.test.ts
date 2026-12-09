@@ -106,6 +106,78 @@ describe('governedExecute with spend history', () => {
   });
 });
 
+describe('two spends for the same vendor at the same moment', () => {
+  // A small in-memory ledger and lock that behave like the real ones: the history only sees
+  // records already written, and a busy lock makes the next caller wait.
+  function world(options: { lock: boolean }) {
+    const ledger: LedgerRecord[] = [];
+    const held = new Set<string>();
+    const releases: string[] = [];
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const d: GovernedDeps = {
+      loadPolicy: async () => POLICY,
+      execute: vi.fn(async () => { await tick(); return 'spend recorded'; }), // slow, like a real write
+      createApproval: vi.fn(async () => ({ jiraKey: 'AGENTGATE-10' })),
+      appendLedger: async (e) => {
+        ledger.push({ ...record(ledger.length + 1, e.decision, JSON.parse(e.input), new Date().toISOString()), matched_rule: e.matched_rule });
+        return { seq: ledger.length };
+      },
+      loadHistory: async () => { await tick(); return [...ledger]; },
+    };
+    if (options.lock) {
+      d.lockVendor = async (vendor) => {
+        const key = vendor.trim().toLowerCase();
+        for (let i = 0; i < 100 && held.has(key); i++) await tick();
+        if (held.has(key)) return null;
+        held.add(key);
+        return async () => { held.delete(key); releases.push(key); };
+      };
+    }
+    return { d, ledger, releases };
+  }
+  const caller = { platform: 'mcp' as const, agent: 'a', user: 'u' };
+  const both = (d: GovernedDeps) => Promise.all([
+    governedExecute('approve_spend', spend('Zephyr Print Services', 99000), caller, d),
+    governedExecute('approve_spend', spend('zephyr print services', 99000), caller, d),
+  ]);
+
+  it('without the lock, both slip through (the gap this fixes)', async () => {
+    const { d } = world({ lock: false });
+    const results = await both(d);
+    expect(results.map((r) => r.status)).toEqual(['done', 'done']);
+  });
+
+  it('with the lock, the second one waits, sees the first, and goes for approval', async () => {
+    const { d, releases } = world({ lock: true });
+    const statuses = (await both(d)).map((r) => r.status).sort();
+    expect(statuses).toEqual(['done', 'pending_approval']);
+    expect(d.execute).toHaveBeenCalledTimes(1);
+    expect(releases).toHaveLength(2); // both calls let go of the lock
+  });
+
+  it('fails safe to HIGH when the lock stays busy', async () => {
+    const { d, ledger } = world({ lock: false });
+    d.lockVendor = async () => null;
+    const result = await governedExecute('approve_spend', spend('Zephyr Print Services', 500), caller, d);
+    expect(result.status).toBe('pending_approval');
+    expect(ledger[0].matched_rule).toContain('another spend for this vendor was being checked at the same moment');
+  });
+
+  it('fails safe to HIGH when the lock cannot be taken, and releases the lock even if the spend fails', async () => {
+    const { d, ledger } = world({ lock: false });
+    d.lockVendor = async () => { throw new Error('db down'); };
+    await governedExecute('approve_spend', spend('Zephyr Print Services', 500), caller, d);
+    expect(ledger[0].matched_rule).toContain('spend lock unavailable (db down)');
+
+    const release = vi.fn(async () => {});
+    d.lockVendor = async () => release;
+    d.execute = async () => { throw new Error('boom'); };
+    const result = await governedExecute('approve_spend', spend('Acme Cloud', 500), caller, d);
+    expect(result.status).toBe('failed');
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('replayLedger', () => {
   it('reports which past decisions a stricter policy would change', () => {
     const records = [

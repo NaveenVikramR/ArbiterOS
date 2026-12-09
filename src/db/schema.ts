@@ -74,6 +74,16 @@ const migrations = migrationRunner
        created_at VARCHAR(40) NOT NULL,
        finished_at VARCHAR(40)
      )`
+  )
+  .enqueue(
+    // One row per vendor while a spend for it is being checked (see db/spendLock.ts).
+    // lock_key is the primary key, so only one call can insert it at a time.
+    'v006_create_spend_locks',
+    `CREATE TABLE IF NOT EXISTS spend_locks (
+       lock_key VARCHAR(200) PRIMARY KEY,
+       holder VARCHAR(64) NOT NULL,
+       expires_at BIGINT NOT NULL
+     )`
   );
 
 let migrated = false;
