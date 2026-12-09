@@ -91,7 +91,7 @@ Not run live: an `idempotency_key` retry (this MCP client had the tool list from
 approving AGENTGATE-11, and a real crash. Those paths are covered by unit tests, including a simulated crash
 after the action ran that ends with one action and one ledger record.
 
-## Policy lifecycle (2026-12-09, development 6.14.0 to 6.16.0)
+## Policy lifecycle (2026-12-09, development 6.14.0 to 6.16.0; deployed to production 2.7.0)
 
 | # | What was done | Expected | Result |
 |---|---|---|---|
