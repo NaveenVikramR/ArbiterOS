@@ -77,6 +77,15 @@ On first use the app creates a page called **ArbiterOS Policy** with a sample ta
   that action HIGH; it never silently lets calls through. If the page itself can't be read, every action is HIGH.
 - The parser is deterministic and has no AI in it ([src/policy/parser.ts](src/policy/parser.ts)).
   The policy is cached for 10 seconds, so edits take effect almost at once.
+- **Split-spend check** ([src/policy/splitSpend.ts](src/policy/splitSpend.ts)): one large spend broken into
+  small ones. For a spend the table marks LOW, the gate adds up that vendor's spends from the last 24 hours that
+  ran *without* approval, and runs the combined amount through the same table. If the total matches a stricter
+  row, that row decides: two ₹99,000 spends to one vendor give ₹1,98,000, so the second one goes to the finance
+  lead, and the ledger says why. It only ever makes a decision stricter, and the limit still comes from the
+  table. If the history can't be read, the spend is HIGH.
+- **Policy replay** ([src/policy/replay.ts](src/policy/replay.ts)): runs every past first decision in the
+  ledger through the current table (split-spend check included) and lists the ones that would come out
+  differently, e.g. *"1 of 17 past decisions would come out differently"*. It only reads the ledger.
 
 ### 3. Human approval in Jira
 A HIGH call creates a work item in the **AGENTGATE** Jira space. The item names the approver role, the agent,
@@ -131,7 +140,8 @@ Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spen
   **Demo tools** can edit a record without fixing its hash, simulate a full rewrite with recomputed hashes,
   and restore it.
 - **Pending approvals:** items waiting in Jira, linked to the work items.
-- **Policy:** the rules as the app actually parsed them, plus any rows it could not read.
+- **Policy:** the rules as the app actually parsed them, plus any rows it could not read, and **Replay the
+  policy against past decisions**.
 
 ---
 
@@ -196,7 +206,7 @@ stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app
 ## Development
 
 ```bash
-npm test          # 71 unit tests (vitest): parser, matcher, gate, approvals, ledger, anchors, auditor, UI data
+npm test          # 80 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, ledger, anchors, auditor, UI data
 npm run typecheck
 npm run lint      # forge lint
 ```
@@ -232,6 +242,9 @@ docs/day1-findings.md  platform checks and design decisions, with evidence
 - **MCP agent names are self-reported.** The ledger labels them that way.
 - **Single site.** Multi-product (`app.compatibility`) apps are a Forge preview feature, limited to one site.
 - The policy must be the **first table** on the policy page.
+- **Split-spend window and replay are simple.** The window is a fixed 24 hours, vendors match by name
+  (case-insensitive), and each spend call reads the whole ledger, which is fine at demo scale. Policy edits apply
+  on save, so replay shows the effect of a change after it is live, not before.
 
 ## Roadmap (not built)
 

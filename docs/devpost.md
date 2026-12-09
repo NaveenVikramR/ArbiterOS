@@ -32,6 +32,10 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Anchors catch a full rewrite.** Every hour the latest hash is copied to a Confluence page, outside the
   database. Someone who edits a record *and* recomputes every hash fools the chain, but not the anchors:
   verification reports the ledger as rewritten and narrows down where.
+- **Split-spend check.** Two ₹99,000 spends to the same vendor within 24 hours add up to ₹1,98,000, so the
+  second one goes for approval: the gate runs the combined amount through the same policy table.
+- **Policy replay.** After editing the table, the admin page shows which past decisions it would have decided
+  differently, straight from the ledger.
 - **An admin page in Jira** shows runs, pending approvals and the policy as the app parsed it.
 
 ## How we built it
@@ -41,7 +45,7 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Forge SQL** for the ledger and pending approvals; **Jira trigger** (`avi:jira:updated:issue`) for decisions;
   **UI Kit** for the admin page.
 - **TypeScript** in small modules: policy parser, matcher, gate, approvals, ledger. The logic takes its
-  dependencies as parameters, so 71 unit tests run without Forge.
+  dependencies as parameters, so 80 unit tests run without Forge.
 - No AI in the decision path: the policy parser is deterministic, and SHA-256 comes from Node's `crypto`.
   The app makes no external calls and qualifies for **Runs on Atlassian**.
 
