@@ -2,9 +2,10 @@
 
 import { sql, UpdateQueryResponse } from '@forge/sql';
 import { PolicyVersion } from '../policy/lifecycle';
+import { insertOnce } from './insertOnce';
 import { ensureSchema } from './schema';
 
-const isDuplicate = (error: unknown) => String((error as Error)?.message ?? error).toLowerCase().includes('duplicate');
+// Inserts whose key may already exist go through insertOnce (see db/insertOnce.ts for why).
 
 // --- Published versions ---
 
@@ -51,20 +52,19 @@ export async function recentVersions(limit = 10): Promise<PolicyVersion[]> {
 export async function insertVersion(entry: Omit<PolicyVersion, 'version'>): Promise<PolicyVersion> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const version = ((await latestVersion())?.version ?? 0) + 1;
-    try {
-      await sql
+    const insert = await insertOnce(
+      () => sql
         .prepare(
           `INSERT INTO policy_versions (version, rows_json, hash, published_at, requested_by, approved_by, jira_key, draft_version)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bindParams(version, JSON.stringify(entry.rows), entry.hash, entry.publishedAt, entry.requestedBy, entry.approvedBy, entry.jiraKey, entry.draftVersion)
-        .execute();
-      return { ...entry, version };
-    } catch (error) {
-      if (!isDuplicate(error) || attempt === 3) throw error;
-    }
+        .execute(),
+      async () => (await sql.prepare('SELECT version FROM policy_versions WHERE version = ?').bindParams(version).execute()).rows.length > 0
+    );
+    if (insert === 'inserted') return { ...entry, version };
   }
-  throw new Error('unreachable');
+  throw new Error('could not store the policy version: three other publishes took the next number first');
 }
 
 // --- Publish requests ---

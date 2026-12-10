@@ -1,6 +1,7 @@
 // Reads and writes ledger records in Forge SQL. The hashing itself lives in hash.ts.
 
 import { sql } from '@forge/sql';
+import { insertOnce } from '../db/insertOnce';
 import { ensureSchema } from '../db/schema';
 import { LedgerEntry } from '../governed';
 import { buildRecord, LedgerRecord, rechain } from './hash';
@@ -28,8 +29,10 @@ export async function appendLedger(entry: LedgerEntry): Promise<{ seq: number }>
   // Retry a few times in case another call wrote the same seq a moment earlier.
   for (let attempt = 1; attempt <= 3; attempt++) {
     const record = buildRecord({ ...entry, timestamp: new Date().toISOString() }, await lastRecord());
-    try {
-      await sql
+    // If another call wrote this seq a moment earlier, the insert fails and this call retries with the
+    // next seq (see db/insertOnce.ts for why that is checked by looking the seq up).
+    const insert = await insertOnce(
+      () => sql
         .prepare(
           `INSERT INTO ledger (seq, timestamp, platform, agent, user_id, action, input, matched_rule,
              decision, approver, outcome, jira_key, policy_version, policy_hash, prev_hash, hash)
@@ -40,19 +43,27 @@ export async function appendLedger(entry: LedgerEntry): Promise<{ seq: number }>
           record.matched_rule, record.decision, record.approver, record.outcome, record.jira_key,
           record.policy_version ?? null, record.policy_hash ?? null, record.prev_hash, record.hash
         )
-        .execute();
-      return { seq: record.seq };
-    } catch (error) {
-      const duplicate = String((error as Error)?.message ?? error).toLowerCase().includes('duplicate');
-      if (!duplicate || attempt === 3) throw error;
-    }
+        .execute(),
+      async () => (await sql.prepare('SELECT seq FROM ledger WHERE seq = ?').bindParams(record.seq).execute()).rows.length > 0
+    );
+    if (insert === 'inserted') return { seq: record.seq };
   }
-  throw new Error('unreachable');
+  throw new Error('could not write the ledger record: three other calls took the next record number first');
 }
 
 export async function readLedger(): Promise<LedgerRecord[]> {
   await ensureSchema();
   const result = await sql.prepare<LedgerRow>('SELECT * FROM ledger ORDER BY seq ASC').execute();
+  return result.rows.map(toRecord);
+}
+
+/** Records written after `since`: enough for the split-spend and behaviour checks (24 hours). */
+export async function readLedgerSince(since: Date): Promise<LedgerRecord[]> {
+  await ensureSchema();
+  const result = await sql
+    .prepare<LedgerRow>('SELECT * FROM ledger WHERE timestamp > ? ORDER BY seq ASC')
+    .bindParams(since.toISOString())
+    .execute();
   return result.rows.map(toRecord);
 }
 

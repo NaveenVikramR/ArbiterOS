@@ -1,6 +1,7 @@
 // Backend for the admin page. The page calls these by name with invoke() from @forge/bridge.
 // Read-only except: anchorNow (adds a row to the anchors page), requestPublish (opens a Jira item; nothing
-// changes until someone else approves it), start/stopShadow (shadow mode never changes a decision), and the
+// changes until someone else approves it), start/stopShadow (shadow mode never changes a decision),
+// releaseQuarantine (lets a quarantined agent's calls be decided by the policy again; recorded), and the
 // dev-only demo tools, which ledger/tamper.ts refuses outside the development environment.
 
 import Resolver from '@forge/resolver';
@@ -15,6 +16,10 @@ import { shortPolicyHash } from '../policy/lifecycle';
 import { dryRun, requestPublish } from '../policy/publishFlow';
 import { clearPolicyCache, getPolicyPage, loadDraft, LoadedDraft, loadLiveVersion, parseRows } from '../policy/source';
 import { policyView, runsView, shadowDisagreements, versionView } from './data';
+import { listQuarantine, releaseQuarantine } from '../db/quarantine';
+import {
+  NEAR_LIMIT_PERCENT, NEW_VENDOR_MINUTES, QUARANTINE_DENIALS, QUARANTINE_WINDOW_MINUTES, RATE_LIMIT_PER_MINUTE,
+} from '../policy/behaviour';
 
 const SHADOW_HOURS = 24;
 
@@ -106,6 +111,33 @@ resolver.define('stopShadow', async () => {
   await clearShadow();
   clearPolicyCache();
   return { ok: true, message: 'Shadow mode off.' };
+});
+
+// Quarantine tab: agents whose every call needs approval, and the thresholds that put them there.
+resolver.define('getQuarantine', async () => ({
+  rules: {
+    denials: QUARANTINE_DENIALS, windowMinutes: QUARANTINE_WINDOW_MINUTES, ratePerMinute: RATE_LIMIT_PER_MINUTE,
+    newVendorMinutes: NEW_VENDOR_MINUTES, nearLimitPercent: NEAR_LIMIT_PERCENT,
+  },
+  quarantined: await listQuarantine(),
+}));
+
+// Release a quarantined agent. The admin page is only open to Jira admins; the release is recorded.
+resolver.define('releaseQuarantine', async ({ payload, context }) => {
+  try {
+    const identity = String(payload?.identity ?? '');
+    const accountId = String(context?.accountId ?? 'unknown');
+    const name = await displayName(accountId);
+    if (!(await releaseQuarantine(identity, name, new Date()))) return { ok: false, error: 'That agent is not quarantined (any more).' };
+    const { seq } = await appendLedger({
+      platform: 'admin', agent: 'ArbiterOS admin page', user: accountId, action: 'release_quarantine',
+      input: JSON.stringify({ identity }), matched_rule: 'quarantine release by an admin', decision: 'approved',
+      approver: name, outcome: `released ${identity}; its calls are decided by the policy again`, jira_key: '-',
+    });
+    return { ok: true, message: `Released. Ledger record #${seq}.` };
+  } catch (error) {
+    return { ok: false, error: String((error as Error)?.message ?? error) };
+  }
 });
 
 export const handler = resolver.getDefinitions();

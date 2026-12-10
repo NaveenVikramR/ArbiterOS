@@ -17,6 +17,7 @@ import { decide, Decision, FAILSAFE_APPROVER } from './policy/matcher';
 import { Policy } from './policy/parser';
 import { canonicalJson, LedgerRecord } from './ledger/hash';
 import { checkSplitSpend } from './policy/splitSpend';
+import { checkBehaviour, identityOf, Quarantine } from './policy/behaviour';
 import { shadowNote } from './policy/lifecycle';
 
 export interface Caller {
@@ -61,8 +62,14 @@ export interface IdempotencyStore {
 export interface GovernedDeps extends ExecutionDeps {
   loadPolicy(): Promise<Policy>; // throws if the policy page cannot be read
   createApproval(request: ApprovalRequest): Promise<{ jiraKey: string }>;
-  // Past ledger records, for the split-spend check. Optional: without it the check is skipped.
+  // Recent ledger records (at least the last 24 hours), for the split-spend and behaviour checks.
+  // Optional: without it those checks are skipped.
   loadHistory?(): Promise<LedgerRecord[]>;
+  // Quarantined agents (see policy/behaviour.ts). Optional: without it there is no quarantine.
+  quarantine?: {
+    latest(identity: string): Promise<Quarantine | null>;
+    start(entry: Omit<Quarantine, 'releasedAt'>): Promise<void>;
+  };
   // Short lock per vendor, so two spends for the same vendor are checked one after the other.
   // Returns a function that releases the lock, or null if another spend kept it busy too long.
   lockVendor?(vendor: string): Promise<(() => Promise<void>) | null>;
@@ -105,6 +112,7 @@ export async function governedExecute(
   try {
     seen = await deps.idempotency.begin(requestId);
   } catch (error) {
+    console.log('idempotency check failed', errorText(error));
     const outcome = `could not check the idempotency_key (${errorText(error)}), so nothing was done`;
     const { seq } = await deps.appendLedger({
       platform: caller.platform, agent: caller.agent, user: caller.user, action, input: canonicalJson(rawInput),
@@ -162,27 +170,35 @@ async function decideAndAct(
         console.log('shadow policy unavailable', errorText(error));
       }
     }
-    // 2b. A LOW spend may still be part of a larger split-up spend.
-    if (deps.loadHistory && action === 'approve_spend' && decision.risk === 'LOW') {
-      // Lock the vendor first. Without it, two spends sent at the same moment would both read the
-      // history before either is written, and both would pass. The lock is held until the ledger
-      // record is written (see the finally below).
-      if (deps.lockVendor) {
-        try {
-          release = await deps.lockVendor(String(input.vendor));
-          if (!release) decision = failSafe('another spend for this vendor was being checked at the same moment');
-        } catch (error) {
-          decision = failSafe(`spend lock unavailable (${errorText(error)})`);
+    // 2b. A LOW spend may still be part of a larger split-up spend. Lock the vendor first. Without it, two
+    // spends sent at the same moment would both read the history before either is written, and both
+    // would pass. The lock is held until the ledger record is written (see the finally below).
+    const lowSpend = action === 'approve_spend' && decision.risk === 'LOW';
+    if (deps.loadHistory && lowSpend && deps.lockVendor) {
+      try {
+        release = await deps.lockVendor(String(input.vendor));
+        if (!release) decision = failSafe('another spend for this vendor was being checked at the same moment');
+      } catch (error) {
+        decision = failSafe(`spend lock unavailable (${errorText(error)})`);
+      }
+    }
+    // 2c. Read the recent history once (after the lock), for the split-spend and behaviour checks.
+    // If it can't be read, fail safe.
+    if (deps.loadHistory) {
+      let history: LedgerRecord[] | null = null;
+      try {
+        history = await deps.loadHistory();
+      } catch (error) {
+        if (decision.risk === 'LOW') {
+          decision = failSafe(lowSpend
+            ? `spend history unavailable for the split-spend check (${errorText(error)})`
+            : `ledger history unavailable for the behaviour checks (${errorText(error)})`);
         }
       }
-      // Fail safe if history cannot be read.
-      if (decision.risk === 'LOW') {
-        try {
-          const history = await deps.loadHistory();
-          decision = checkSplitSpend(policy, action, input, decision, history, new Date());
-        } catch (error) {
-          decision = failSafe(`spend history unavailable for the split-spend check (${errorText(error)})`);
-        }
+      if (history) {
+        const now = new Date();
+        decision = checkSplitSpend(policy, action, input, decision, history, now);
+        decision = await behaviourCheck(policy, history, now, decision);
       }
     }
   } catch (error) {
@@ -194,6 +210,24 @@ async function decideAndAct(
   } finally {
     // If releasing fails, the lock simply expires on its own after a minute.
     if (release) await release().catch((error) => console.log('spend lock release failed', errorText(error)));
+  }
+
+  // 2d. Quarantine, rate, new-vendor and near-limit checks (policy/behaviour.ts). Only ever stricter.
+  async function behaviourCheck(policy: Policy, history: LedgerRecord[], now: Date, current: Decision): Promise<Decision> {
+    let quarantine: Quarantine | null = null;
+    if (deps.quarantine) {
+      try {
+        quarantine = await deps.quarantine.latest(identityOf(caller));
+      } catch (error) {
+        return current.risk === 'LOW' ? failSafe(`quarantine list unavailable (${errorText(error)})`) : current;
+      }
+    }
+    const result = checkBehaviour({ policy, action, input, caller, decision: current, history, quarantine, now });
+    if (result.startQuarantine && deps.quarantine) {
+      // If saving fails, this call is still HIGH, and the next denial tries again.
+      await deps.quarantine.start(result.startQuarantine).catch((error) => console.log('quarantine save failed', errorText(error)));
+    }
+    return result.decision;
   }
 
   // 3. Act on the decision and write exactly one ledger record.

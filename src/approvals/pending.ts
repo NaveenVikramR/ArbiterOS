@@ -57,6 +57,11 @@ export async function claim(jiraKey: string): Promise<PendingRequest | null> {
   };
 }
 
+/** Puts a claimed request back to 'pending', so someone else can still decide it. */
+export async function unclaim(jiraKey: string): Promise<void> {
+  await sql.prepare(`UPDATE pending_actions SET status = 'pending' WHERE jira_key = ? AND status = 'processing'`).bindParams(jiraKey).execute();
+}
+
 export async function finish(jiraKey: string, status: 'done' | 'rejected' | 'failed', result: string): Promise<void> {
   await sql
     .prepare('UPDATE pending_actions SET status = ?, result = ?, finished_at = ? WHERE jira_key = ?')

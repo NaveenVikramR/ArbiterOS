@@ -167,7 +167,20 @@ const migrations = migrationRunner
   // Which policy version decided each record. NULL on records written before versions existed;
   // store.ts leaves NULLs out of the record, so those records hash exactly as before.
   .enqueue('v020_ledger_policy_version', `ALTER TABLE ledger ADD COLUMN policy_version INT NULL`)
-  .enqueue('v021_ledger_policy_hash', `ALTER TABLE ledger ADD COLUMN policy_hash VARCHAR(64) NULL`);
+  .enqueue('v021_ledger_policy_hash', `ALTER TABLE ledger ADD COLUMN policy_hash VARCHAR(64) NULL`)
+  .enqueue(
+    // Quarantined agents (policy/behaviour.ts): one row per platform + account, its latest quarantine.
+    // released_at is NULL while the quarantine is in force.
+    'v022_create_quarantine',
+    `CREATE TABLE IF NOT EXISTS quarantine (
+       identity VARCHAR(250) PRIMARY KEY,
+       agent VARCHAR(300) NOT NULL,
+       reason TEXT NOT NULL,
+       started_at VARCHAR(40) NOT NULL,
+       released_at VARCHAR(40) NULL,
+       released_by VARCHAR(200) NULL
+     )`
+  );
 
 let migrated = false;
 

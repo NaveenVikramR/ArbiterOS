@@ -9,6 +9,7 @@
 
 import { randomUUID } from 'crypto';
 import { sql } from '@forge/sql';
+import { insertOnce } from './insertOnce';
 import { ensureSchema } from './schema';
 
 export const LOCK_SECONDS = 60; // longer than a Forge function can run, so a live holder never loses it
@@ -31,19 +32,18 @@ export async function lockVendor(vendor: string): Promise<(() => Promise<void>) 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     // Clear a lock left behind by a call that crashed.
     await sql.prepare('DELETE FROM spend_locks WHERE lock_key = ? AND expires_at < ?').bindParams(key, Date.now()).execute();
-    try {
-      await sql
-        .prepare('INSERT INTO spend_locks (lock_key, holder, expires_at) VALUES (?, ?, ?)')
-        .bindParams(key, holder, Date.now() + LOCK_SECONDS * 1000)
-        .execute();
+    // A failed insert with the row present means someone else holds the lock (see db/insertOnce.ts).
+    const insert = await insertOnce(
+      () => sql.prepare('INSERT INTO spend_locks (lock_key, holder, expires_at) VALUES (?, ?, ?)')
+        .bindParams(key, holder, Date.now() + LOCK_SECONDS * 1000).execute(),
+      async () => (await sql.prepare('SELECT lock_key FROM spend_locks WHERE lock_key = ?').bindParams(key).execute()).rows.length > 0
+    );
+    if (insert === 'inserted') {
       return async () => {
         await sql.prepare('DELETE FROM spend_locks WHERE lock_key = ? AND holder = ?').bindParams(key, holder).execute();
       };
-    } catch (error) {
-      const duplicate = String((error as Error)?.message ?? error).toLowerCase().includes('duplicate');
-      if (!duplicate) throw error;
-      await wait(WAIT_MS); // someone else holds it; wait for them to finish
     }
+    await wait(WAIT_MS); // someone else holds it; wait for them to finish
   }
   return null;
 }

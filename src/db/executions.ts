@@ -4,9 +4,10 @@ import { sql, UpdateQueryResponse } from '@forge/sql';
 import { ActionName } from '../actions/definitions';
 import { Execution, STUCK_AFTER_MS } from '../execution';
 import { GovernedResult, IdempotencyStore } from '../governed';
+import { insertOnce } from './insertOnce';
 import { ensureSchema } from './schema';
 
-const isDuplicate = (error: unknown) => String((error as Error)?.message ?? error).toLowerCase().includes('duplicate');
+// Inserts whose key may already exist go through insertOnce (see db/insertOnce.ts for why).
 
 interface ExecutionRow {
   request_id: string;
@@ -21,8 +22,8 @@ interface ExecutionRow {
 /** Writes the intent. Returns false if this request already has one (it ran, or is running). */
 export async function startExecution(execution: Execution): Promise<boolean> {
   await ensureSchema();
-  try {
-    await sql
+  const result = await insertOnce(
+    () => sql
       .prepare(
         `INSERT INTO executions (request_id, action, input_json, entry_json, success_decision, failure_decision, status, started_at)
          VALUES (?, ?, ?, ?, ?, ?, 'executing', ?)`
@@ -31,12 +32,10 @@ export async function startExecution(execution: Execution): Promise<boolean> {
         execution.requestId, execution.action, JSON.stringify(execution.input), JSON.stringify(execution.entry),
         execution.successDecision, execution.failureDecision, Date.now()
       )
-      .execute();
-    return true;
-  } catch (error) {
-    if (isDuplicate(error)) return false;
-    throw error;
-  }
+      .execute(),
+    async () => (await sql.prepare('SELECT request_id FROM executions WHERE request_id = ?').bindParams(execution.requestId).execute()).rows.length > 0
+  );
+  return result === 'inserted';
 }
 
 export async function finishExecution(requestId: string, seq: number): Promise<void> {
@@ -91,12 +90,11 @@ export async function ledgerRecordFor(requestId: string): Promise<number | null>
 export const idempotency: IdempotencyStore = {
   async begin(requestId) {
     await ensureSchema();
-    try {
-      await sql.prepare('INSERT INTO idempotency (request_id, result_json, created_at) VALUES (?, NULL, ?)').bindParams(requestId, Date.now()).execute();
-      return { state: 'new' };
-    } catch (error) {
-      if (!isDuplicate(error)) throw error;
-    }
+    const insert = await insertOnce(
+      () => sql.prepare('INSERT INTO idempotency (request_id, result_json, created_at) VALUES (?, NULL, ?)').bindParams(requestId, Date.now()).execute(),
+      async () => (await sql.prepare('SELECT request_id FROM idempotency WHERE request_id = ?').bindParams(requestId).execute()).rows.length > 0
+    );
+    if (insert === 'inserted') return { state: 'new' };
     const result = await sql
       .prepare<{ result_json: string | null; created_at: number }>('SELECT result_json, created_at FROM idempotency WHERE request_id = ?')
       .bindParams(requestId)

@@ -297,6 +297,47 @@ function PolicyTab({ siteUrl }: { siteUrl?: string }) {
   );
 }
 
+function QuarantineTab() {
+  const { data, error, reload } = useResolver<any>('getQuarantine');
+  const [message, setMessage] = useState<string | null>(null);
+  if (error) return <SectionMessage appearance="error" title="Could not load the quarantine list"><Text>{error}</Text></SectionMessage>;
+  const r = data?.rules;
+  const release = async (identity: string) => {
+    const result: any = await invoke('releaseQuarantine', { identity });
+    setMessage(result.ok ? result.message : result.error);
+    reload();
+  };
+  return (
+    <Stack space="space.200">
+      {r && (
+        <Text>{`Behaviour checks (fixed rules, no AI) make a call HIGH when: the agent made more than ${r.ratePerMinute} calls in a minute; ` +
+          `it pays a vendor it created in the last ${r.newVendorMinutes} minutes; or it repeats spends within ${r.nearLimitPercent}% under the spend limit. ` +
+          `After ${r.denials} denied or rejected calls within ${r.windowMinutes} minutes, the agent (platform + account) is quarantined: ` +
+          `every call needs approval until an admin releases it here.`}</Text>
+      )}
+      <Box><Button onClick={reload}>Refresh</Button></Box>
+      {message && <SectionMessage appearance="information"><Text>{message}</Text></SectionMessage>}
+      <DynamicTable
+        isLoading={!data}
+        emptyView={<Text>No agent has been quarantined.</Text>}
+        head={{ cells: [cell('who', 'Platform : account'), cell('agent', 'Agent (as reported)'), cell('reason', 'Why'), cell('since', 'Since (UTC)'), cell('state', 'State')] }}
+        rows={(data?.quarantined ?? []).map((q: any) => ({
+          key: q.identity,
+          cells: [
+            cell('who', q.identity),
+            cell('agent', q.agent),
+            cell('reason', q.reason),
+            cell('since', q.startedAt.replace('T', ' ').slice(0, 16)),
+            cell('state', q.releasedAt
+              ? <Text>{`Released ${q.releasedAt.replace('T', ' ').slice(0, 16)} by ${q.releasedBy}`}</Text>
+              : <Button appearance="warning" onClick={() => release(q.identity)}>Release</Button>),
+          ],
+        }))}
+      />
+    </Stack>
+  );
+}
+
 function App() {
   const context = useProductContext();
   return (
@@ -305,10 +346,12 @@ function App() {
         <Tab>Runs</Tab>
         <Tab>Pending approvals</Tab>
         <Tab>Policy</Tab>
+        <Tab>Quarantine</Tab>
       </TabList>
       <TabPanel><Box padding="space.200"><RunsTab /></Box></TabPanel>
       <TabPanel><Box padding="space.200"><PendingTab siteUrl={context?.siteUrl} /></Box></TabPanel>
       <TabPanel><Box padding="space.200"><PolicyTab siteUrl={context?.siteUrl} /></Box></TabPanel>
+      <TabPanel><Box padding="space.200"><QuarantineTab /></Box></TabPanel>
     </Tabs>
   );
 }

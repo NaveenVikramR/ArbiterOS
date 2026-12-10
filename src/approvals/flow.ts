@@ -4,6 +4,11 @@
 //               then run the STORED action (never anything typed into the ticket), comment the result
 //   Rejected -> do not run it, log the approver's comment as the reason
 //
+// Self-approval: the Atlassian account the agent acted for can't approve the agent's own request. An agent
+// can reach Jira through other tools as that account, so an approval by it proves no second person looked.
+// The refusal is recorded and the request keeps waiting for someone else. An install with one person can
+// allow it with the ALLOW_SELF_APPROVAL variable; the ledger then says the approval was a self-approval.
+//
 // Idempotency: before doing anything we "claim" the pending request with one conditional update
 // (status 'pending' -> 'processing'). Only the call that wins the claim continues. If Jira delivers
 // the same event twice, or someone moves the item Approved -> Rejected -> Approved, the second
@@ -39,6 +44,9 @@ export interface ApprovalDeps extends ExecutionDeps {
   /** Atomically moves the request from 'pending' to 'processing'. Returns it only if THIS call won. */
   claim(jiraKey: string): Promise<PendingRequest | null>;
   finish(jiraKey: string, status: 'done' | 'rejected' | 'failed', result: string): Promise<void>;
+  /** Puts a claimed request back to 'pending' (after a refused self-approval). */
+  unclaim?(jiraKey: string): Promise<void>;
+  allowSelfApproval?: boolean;
   // The current policy, to re-decide before running. Optional: without it the recheck is skipped.
   loadPolicy?(): Promise<Policy>;
   addComment(jiraKey: string, text: string): Promise<void>;
@@ -87,7 +95,8 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
   if (!request) return { handled: false, why: 'no pending request (already decided, or not created by the app)' };
 
   const approverName = await deps.displayName(change.actorAccountId);
-  const approver = `${approverName} (${request.approverRole})`;
+  const selfApproval = approved && change.actorAccountId === request.caller.user;
+  const approver = `${approverName} (${request.approverRole})${selfApproval ? ', self-approval allowed on this install' : ''}`;
   const base = {
     platform: request.caller.platform,
     agent: request.caller.agent,
@@ -111,7 +120,20 @@ export async function handleStatusChange(change: StatusChange | null, deps: Appr
     return { handled: true, decision: 'rejected', ledgerRecord: seq };
   }
 
-  // Approved. Check 1: the stored request must be exactly what was put up for approval.
+  // Approved. Check 0: not by the account the agent acted for, unless this install allows it.
+  if (selfApproval && !deps.allowSelfApproval) {
+    const outcome = `approval by ${approverName} not accepted: it is the account the agent acted for (self-approval); ` +
+      `the request is still waiting for someone else`;
+    const { seq } = await deps.appendLedger({ ...base, approver: `${approverName} (${request.approverRole})`, decision: 'denied', outcome });
+    if (deps.unclaim) await deps.unclaim(request.jiraKey);
+    else await deps.finish(request.jiraKey, 'rejected', outcome);
+    await deps.addComment(change.issueKey,
+      `ArbiterOS: ${approverName} can't approve this, because the agent made the request as their account. ` +
+      `Nothing was executed. Someone else must approve it. Ledger record #${seq}.`);
+    return { handled: true, decision: 'denied', ledgerRecord: seq };
+  }
+
+  // Check 1: the stored request must be exactly what was put up for approval.
   if (request.requestHash) {
     const now = requestHash(request.action, request.input, request.caller);
     if (now !== request.requestHash) {

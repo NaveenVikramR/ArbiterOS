@@ -4,12 +4,13 @@ import { ActionName } from './actions/definitions';
 import { executeAction, formatInr } from './actions/executors';
 import { handleStatusChange, statusChangeFromEvent } from './approvals/flow';
 import { addComment, createApproval, displayName, latestComment } from './approvals/jira';
-import { claim, finish } from './approvals/pending';
+import { claim, finish, unclaim } from './approvals/pending';
 import { callerFromForge } from './caller';
 import { governedExecute, GovernedDeps, GovernedResult } from './governed';
 import { filterRecords, toAuditView } from './ledger/audit';
 import { anchorNow, verifyAll } from './ledger/anchorPage';
-import { appendLedger, readLedger } from './ledger/store';
+import { appendLedger, readLedger, readLedgerSince } from './ledger/store';
+import { latestQuarantine, startQuarantine } from './db/quarantine';
 import { lockVendor } from './db/spendLock';
 import {
   claimForRecovery, finishExecution, idempotency, ledgerRecordFor, saveKeyedResult, startExecution, stuckExecutions,
@@ -24,7 +25,10 @@ import { claimPublish, finishPublish, getPublishRequest, insertVersion } from '.
 export { handler as uiResolver } from './ui/resolver';
 
 const deps: GovernedDeps = {
-  loadPolicy, execute: executeAction, createApproval, appendLedger, loadHistory: readLedger, lockVendor,
+  loadPolicy, execute: executeAction, createApproval, appendLedger, lockVendor,
+  // The split-spend and behaviour checks look back at most 24 hours.
+  loadHistory: () => readLedgerSince(new Date(Date.now() - 24 * 3600_000)),
+  quarantine: { latest: latestQuarantine, start: startQuarantine },
   startExecution, finishExecution, idempotency, loadShadow,
 };
 
@@ -123,8 +127,9 @@ export async function onIssueUpdated(event: any) {
     return;
   }
   const outcome = await handleStatusChange(change, {
-    claim, finish, execute: executeAction, appendLedger, addComment, latestComment, displayName,
+    claim, finish, unclaim, execute: executeAction, appendLedger, addComment, latestComment, displayName,
     loadPolicy, startExecution, finishExecution,
+    allowSelfApproval: process.env.ALLOW_SELF_APPROVAL === 'true', // a Forge variable, for one-person installs
   });
   console.log('approval trigger', event?.issue?.key, JSON.stringify(outcome));
 }
