@@ -8,6 +8,10 @@ over MCP. ArbiterOS puts one gate in front of those actions:
 - **Policy as a Confluence page, changed under a two-person rule.** Rules live in a plain table that anyone can
   read. Changes are made on a draft page, dry-run against past decisions, and go live only when someone who
   didn't edit them approves the publish in Jira. Every decision names the policy version that made it.
+- **Behaviour checks and quarantine.** Fixed rules that look across calls: too many calls a minute, paying a
+  vendor the agent just created, and repeated amounts just under a limit become HIGH. An agent that keeps
+  getting denied is quarantined until an admin releases it. A suite of 40 labelled attacks measures it:
+  **false-allow rate 0 of 40** ([docs/attack-suite-results.md](docs/attack-suite-results.md)).
 - **Risky actions wait for a human.** A HIGH-risk call creates a Jira approval item and does nothing until
   someone moves it to *Approved*. Then the stored action runs exactly once.
 - **Every decision is recorded** in a hash-chained ledger. If someone edits a record directly in the database,
@@ -118,6 +122,41 @@ Editing the live rules directly would let one person change what agents may do. 
    It never changes a decision; where the two disagree, the record's matched rule gets a note such as
    *"· shadow: the draft (dad8a904ce17) would decide HIGH by row 1 …"*, and the Policy tab lists those calls.
 
+### Behaviour checks and quarantine
+The table decides one call at a time. [src/policy/behaviour.ts](src/policy/behaviour.ts) adds fixed rules (no
+AI) that look at the last 24 hours of the ledger. They run after the table and the split-spend check and only
+ever make a decision stricter:
+
+| Check | Becomes HIGH when | Approver |
+|---|---|---|
+| Too fast | more than 10 calls in the last minute from the agent | catch-all row (`ops-lead`) |
+| New vendor | a spend for a vendor the agent created in the last 60 minutes | the spend-limit row (`finance-lead`) |
+| Near the limit | a spend within 5% under the table's spend limit, when the agent already made another such spend in the last 24 hours, to any vendor | the spend-limit row |
+| Quarantine | 3 denied or rejected calls within 10 minutes: from then on **every** call is HIGH until an admin releases the agent | catch-all row |
+
+- **Who "the agent" is:** the platform plus the Atlassian account it acts for. Not the agent's name: MCP
+  clients report that themselves, and could rename themselves to escape a quarantine.
+- The spend limit is read from the table (the lowest `amount_inr >` / `>=` row that isn't LOW), so it moves with
+  the policy. The matched rule says which check fired and lists the records it counted, e.g. *"new-vendor
+  check: this account created Orbit Data 1 minute(s) ago (record #32)"*.
+- A quarantine is stored in Forge SQL (`quarantine`). The admin page's **Quarantine** tab lists it with a
+  **Release** button; the release is written to the ledger (`release_quarantine`), and denials from before it
+  don't count again. A BLOCK stays a BLOCK; a HIGH call made in quarantine gets a note on its matched rule.
+- If the history or the quarantine list can't be read, a LOW call becomes HIGH (fail-safe).
+
+### Measured attack suite
+[tests/attackSuite.test.ts](tests/attackSuite.test.ts) runs 40 labelled attacks against the real gate,
+approval flow, publish flow and hash-chain code, with an in-memory database, Jira and Confluence: prompt
+injection in the reason and vendor fields, input tricks (negative, hex and infinite amounts, `ADMIN` in
+capitals), split spends (same vendor, renamed vendor, several vendors just under the limit, two at the same
+moment, a look-alike vendor paid at once), bursts, retry loops, a renamed quarantined agent, a reused
+idempotency key, self-approval, a stored request edited before approval, a policy change while an approval
+waits, duplicate Jira events, a forged approval, self-approved and tampered policy publishes, and ledger edits.
+It also runs 8 ordinary calls that must still go through. Every `npm test` rewrites
+[docs/attack-suite-results.md](docs/attack-suite-results.md) with what stopped each attack. Current result:
+**false-allow rate 0 of 40; normal calls wrongly stopped 0 of 8.** That file also lists what the suite does
+not cover.
+
 ### 3. Human approval in Jira
 A HIGH call creates a work item in the **AGENTGATE** Jira space. The item names the approver role, the agent,
 the platform, the agent's stated reason and the matched rule.
@@ -126,6 +165,11 @@ the platform, the agent's stated reason and the matched rule.
   description can't change what runs.
 - **Approved:** a Jira trigger runs the stored action and comments the result on the item.
 - **Rejected:** nothing runs. The approver's latest comment is recorded as the reason.
+- **No self-approval.** The Atlassian account the agent acted for can't approve the agent's request: an agent
+  can reach Jira through other tools as that account, so its approval proves nobody else looked. The app
+  records `denied`, comments on the item and leaves the request waiting for someone else. Rejecting your own
+  agent's request is always allowed. A one-person install can allow self-approval with the Forge variable
+  `ALLOW_SELF_APPROVAL=true`; the ledger then marks the approval as a self-approval.
 - **Runs at most once.** The trigger first "claims" the request with a single conditional update
   (`… SET status='processing' WHERE jira_key=? AND status='pending'`) and only continues if it changed
   exactly one row. Duplicate trigger deliveries, or moving the item back and approving it again, do nothing.
@@ -194,7 +238,7 @@ Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spen
   the admin page instead.)
 
 ### Admin page
-**Jira → Apps → ArbiterOS** has three tabs:
+**Jira → Apps → ArbiterOS** has four tabs:
 - **Runs:** the ledger, newest first, with the verification result (chain and anchors). Records that can no
   longer be trusted are marked *untrusted*. **Anchor now** writes an anchor immediately. In development only,
   **Demo tools** can edit a record without fixing its hash, simulate a full rewrite with recomputed hashes,
@@ -202,6 +246,7 @@ Ask the agent **"Is the audit trail intact? What happened to the Acme Cloud spen
 - **Pending approvals:** items waiting in Jira, linked to the work items.
 - **Policy:** the live version (number, hash, who published and approved it) and its rules as the app parsed
   them; the draft with **Dry run** and **Request publish**; shadow mode; and the list of published versions.
+- **Quarantine:** the behaviour-check thresholds, quarantined agents and why, and **Release**.
 
 ---
 
@@ -267,7 +312,7 @@ stored by Atlassian (Forge functions and Forge SQL), and the CLI reports the app
 ## Development
 
 ```bash
-npm test          # 112 unit tests (vitest): parser, matcher, gate, split-spend, replay, approvals, exactly-once and recovery, policy lifecycle, ledger, anchors, auditor, UI data
+npm test          # 173 unit tests (vitest), including the 40-attack suite: parser, matcher, gate, split-spend, behaviour checks, replay, approvals, exactly-once and recovery, policy lifecycle, ledger, anchors, auditor, UI data
 npm run typecheck
 npm run lint      # forge lint
 ```
@@ -308,6 +353,12 @@ docs/day1-findings.md  platform checks and design decisions, with evidence
   approval leaves the Jira item in *Approved* while the request still waits; it has to be moved back. Shadow
   mode compares the policy table only, without the split-spend check. Starting shadow mode needs no approval,
   because it never changes a decision.
+- **Behaviour checks follow one platform + account.** A second Atlassian account, or the same person calling
+  through Rovo instead of MCP, starts with a clean history. The rate, near-limit and new-vendor checks read
+  the ledger without a lock (only same-vendor spends are locked), so a burst sent all at once can let a few
+  extra calls past them. The thresholds are constants in code, not policy rows.
+- **No self-approval needs a second person.** With it on (the default), a one-person site can't approve an
+  agent's request at all; set `ALLOW_SELF_APPROVAL=true` there, which the ledger then records.
 - **Exactly-once has edges.** A crash after the Jira item is created but before the call finishes can leave an
   item with no ledger record. Approval requests stored before request hashes existed skip the hash check. An
   `idempotency_key` reused with different inputs returns the first call's result rather than an error.

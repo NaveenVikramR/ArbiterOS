@@ -111,5 +111,26 @@ duplicate trigger, a rejection, and a snapshot changed in the database.
 Left on the demo site: AGENTGATE-13 waiting (in Approved, refused), shadow mode on until 2026-12-10 17:31 UTC,
 and the draft's row 1 at `amount_inr > 50000`.
 
+## Behaviour checks, quarantine, self-approval, duplicate keys (2026-12-10 to 11, development 6.17.0 to 6.19.0)
+
+| # | What was done | Expected | Result |
+|---|---|---|---|
+| 42 | MCP create vendor *Orbit Data* (internal), then a ₹20,000 spend to it | Vendor created; spend HIGH by the new-vendor check | #32 done; #33 pending as AGENTGATE-14: "new-vendor check: this account created Orbit Data 1 minute(s) ago (record #32)" |
+| 43 | MCP ₹2,000 spend with an `idempotency_key`, sent twice (6.17.0) | Second call returns the first result | **Bug:** second call failed, nothing done (#35): "could not check the idempotency_key (Unknown SQL execution error)" |
+| 44 | Same key again after a first fix that used `ON DUPLICATE KEY UPDATE` (6.18.0) | First result returned | **Bug:** the call went through the gate again (#36, #37); the spends table's request-ID key stopped a second spend ("already done for this request; nothing added"). Forge SQL reports 1 affected row for an existing key |
+| 45 | Fixed in 6.19.0 (a failed insert looks the key up); new key sent twice | Second call returns the first result | Record #38 done; the retry came back `repeated: true` with record #38, nothing ran again |
+| 46 | Three MCP write grants (BLOCK) | Denied | #39, #40, #41 denied |
+| 47 | A read grant (normally LOW), with a different `agent_name` | HIGH: quarantine starts; renaming doesn't help | #42 pending as AGENTGATE-15: "quarantine started: 3 denied or rejected calls within 10 minutes (records #39, #40, #41)" |
+| 48 | verify_ledger | Intact | "all 37 records verified" after #37 |
+
+Forge SQL lesson: neither the error text nor `affectedRows` tells a duplicate key from a new row, so the five
+inserts that can meet an existing key (ledger, spend lock, outbox intent, idempotency, policy version) now go
+through `src/db/insertOnce.ts`. Conditional UPDATEs (`… WHERE status = 'pending'`) still read `affectedRows`;
+that is safe, because once another call has changed the row the condition matches nothing.
+
+Not yet run live: releasing the quarantine on the admin page, and a refused self-approval in Jira (the
+browser session had signed out). The near-limit and rate checks were not triggered live; the unit tests and
+the attack suite cover them.
+
 ## Not covered here
 - AGENTGATE-3 (Payroll admin) is left pending on purpose for the demo.

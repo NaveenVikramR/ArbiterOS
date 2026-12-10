@@ -25,6 +25,13 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
   Jira item that the requester and the draft's editors cannot approve. Each published version is numbered
   and hashed, and every ledger record names the version that decided it. An optional shadow mode runs the
   draft next to the live policy for a day and notes every disagreement.
+- **Behaviour checks and quarantine.** Fixed rules, no AI: more than 10 calls a minute, paying a vendor the
+  agent created in the last hour, or repeating spends within 5% under the limit makes a call HIGH. Three
+  denied or rejected calls in 10 minutes quarantine the agent (platform + account, so renaming itself doesn't
+  help) until an admin releases it. The account an agent acts for can't approve that agent's requests.
+- **Measured: false-allow rate 0 of 40.** A suite of 40 labelled attacks (prompt injection, split spends,
+  self-approval, a tampered request, a policy edit mid-approval, retries, ledger edits) runs on every test run
+  against the real gate code, plus 8 normal calls that must still go through (all 8 do).
 - **HIGH means a Jira approval item.** The agent is told plainly that nothing has happened yet and gets the
   key. When the approver moves the item to *Approved*, the stored request runs **exactly once** and the
   result is commented back. *Rejected* keeps the approver's comment as the reason. The item shows a SHA-256
@@ -55,7 +62,7 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Forge SQL** for the ledger and pending approvals; **Jira trigger** (`avi:jira:updated:issue`) for decisions;
   **UI Kit** for the admin page.
 - **TypeScript** in small modules: policy parser, matcher, gate, approvals, ledger. The logic takes its
-  dependencies as parameters, so 112 unit tests run without Forge.
+  dependencies as parameters, so 173 unit tests run without Forge.
 - No AI in the decision path: the policy parser is deterministic, and SHA-256 comes from Node's `crypto`.
   The app makes no external calls and qualifies for **Runs on Atlassian**.
 
@@ -66,6 +73,10 @@ in rupees) with four actions: create a vendor, approve spend, grant system acces
 - **Running an approval exactly once.** Triggers can be delivered more than once, and a person can move a
   ticket back and forth. A single conditional update claims the request (`pending → processing`), and only
   the call that changed exactly one row goes on.
+- **Forge SQL hides duplicate keys.** A retry with an `idempotency_key` failed on the live site: a duplicate
+  key comes back as a generic "Unknown SQL execution error", and `INSERT … ON DUPLICATE KEY UPDATE` reports one
+  affected row for an existing key too. Five inserts relied on one or the other. Now a failed insert looks the
+  key up: if the row is there, it was a duplicate; if not, the error is real.
 - **Being honest about identity.** MCP calls don't say which client sent them, so the client's name is
   recorded as *self-reported*, never as verified.
 - **A parser bug caught by tests:** `amount_inr >> 5` used to parse as a rule that never matched. Now it is
