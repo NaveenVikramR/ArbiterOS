@@ -111,7 +111,9 @@ duplicate trigger, a rejection, and a snapshot changed in the database.
 Left on the demo site: AGENTGATE-13 waiting (in Approved, refused), shadow mode on until 2026-12-10 17:31 UTC,
 and the draft's row 1 at `amount_inr > 50000`.
 
-## Behaviour checks, quarantine, self-approval, duplicate keys (2026-12-10 to 11, development 6.17.0 to 6.19.0)
+## Behaviour checks, quarantine, self-approval, duplicate keys (2026-12-10 to 11, development 6.17.0 to 6.19.0; deployed to production 2.8.0)
+
+`ALLOW_SELF_APPROVAL=true` is set in development and production on the demo site, which has one person.
 
 | # | What was done | Expected | Result |
 |---|---|---|---|
